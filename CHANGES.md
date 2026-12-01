@@ -2,6 +2,13 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## Update 56 · 1 Dec 2026 · WhatsApp alerts for vendors
+- Vendors get WhatsApp (or SMS when it's on) alerts: new pool (confirm by … / or "orders close at …" when she's already cooking), one reminder before her confirm deadline, and "orders closed" with the count by dish and the ready time. Sent to her number and the branch phone. Each once per pool/day.
+- Vendors already cooking (confirmed for the day) now also get the "New pool" phone alert.
+- Link in the alerts: choppool.com/?k=… opens her vendor page.
+- Team: "WhatsApp alerts: on/off" per vendor on the Vendors list. Message log shows "Vendor alert".
+- Needs 3 WhatsApp templates: vendor_new_pool, vendor_reminder, vendor_orders_closed. Undo: revert the commit (column wa_alerts can stay).
+
 ## Update 55 · 26 Nov 2026 · Vendor branches
 - One vendor, several branches: the owner's phone number and PIN sign in to all of them. Each branch has its own location, menu, days, capacity and an optional phone for riders.
 - Customer invites her number far (over 300 m) from all her branches: "Another branch of …?" Yes asks the owner to confirm ("Is this your branch?" with the pinned spot); No sends the customer back to check the number. Within 300 m: joins that branch.

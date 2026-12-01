@@ -6482,7 +6482,7 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
           <div class="stack" style="gap:6px">${ds.map(x => `<div class="row" style="justify-content:space-between;gap:8px"><span>${esc(sName(x.site_id) || "A building")} · <b>${x.pct}% off</b></span><button class="ghost" data-act="disc-remove" data-site="${esc(x.site_id)}" style="padding:6px 12px">Remove</button></div>`).join("")}</div></div>` : ""; })()}
         ${k.parent_id ? `<p class="small">Branch of <b>${esc((A.kitchens.find(x => x.id === k.parent_id) || {}).public_name || "another vendor")}</b>: she signs in with the main vendor's number and PIN.</p>` : ""}
         ${k.added_by_customer ? `<p class="small muted">Added by a customer: only their building sees this vendor.</p><button class="ghost" data-act="kitchen-listall" style="justify-self:start">List for all nearby buildings</button>` : ""}
-        <div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap"><button class="ghost" data-act="kitchen-save">Save</button>${sendLink(k.whatsapp, MSG.sellerPage(k))}<button class="ghost" data-act="kitchen-copy">Copy link</button><button class="ghost" data-act="kitchen-reset">Reset link</button><button class="ghost" data-act="vform-parent">${k.parent_id ? "Branch settings" : "Link as branch of…"}</button><button class="ghost" data-act="kitchen-remove" style="color:var(--danger)">Remove</button></div>
+        <div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap"><button class="ghost" data-act="kitchen-save">Save</button>${sendLink(k.whatsapp, MSG.sellerPage(k))}<button class="ghost" data-act="kitchen-copy">Copy link</button><button class="ghost" data-act="kitchen-reset">Reset link</button><button class="ghost" data-act="vform-parent">${k.parent_id ? "Branch settings" : "Link as branch of…"}</button><button class="ghost" data-act="kitchen-wa">${k.wa_alerts === false ? "WhatsApp alerts: off" : "WhatsApp alerts: on"}</button><button class="ghost" data-act="kitchen-remove" style="color:var(--danger)">Remove</button></div>
         <p class="group-title">Menu</p>
         ${menuEditor(items.filter(i => i.kitchen_id === k.id).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)), "admin:" + k.id, true)}
         </div></details>`; }).join("") || `<p class="muted">No vendors match.</p>`}</div>`;
@@ -6928,6 +6928,7 @@ async function adminClick(e) {
       return run(async () => { await api.vendorReview(k.id, false, n.trim()); S.admin = null; }, "Sent back. Share their link so they see your note."); }
     if (act === "vform-link") return showVendorLink(k.public_name || k.name, k.whatsapp, k.token);
     if (act === "vform-remove") return run(async () => { await api.updateKitchen(k.id, { archived: true }); S.admin = null; }, "Vendor form removed. Its link no longer works.");
+    if (act === "kitchen-wa") { const on = k.wa_alerts === false; return run(() => api.updateKitchen(k.id, { wa_alerts: on }), on ? "WhatsApp alerts on: new pools, reminders and orders closed." : "WhatsApp alerts off for this vendor. Phone alerts from her page still work."); }
     if (act === "kitchen-listall") return run(() => api.updateKitchen(k.id, { listing_status: "approved", added_by_customer: false, site_id: null }).then(async () => Object.assign(S, await api.load())), "Listed. Nearby buildings can now see " + k.public_name + ".");
     if (act === "listing-approve") { const L = k.listing || {}; return run(() => api.updateKitchen(k.id, { listing_status: "approved", added_by_customer: false, site_id: null, name: L.name || k.name, public_name: L.name || k.public_name, tagline: L.tagline || k.tagline || null, capacity: Number(L.capacity) || k.capacity, ...(L.lat != null ? { lat: L.lat, lng: L.lng } : {}) }).then(async () => Object.assign(S, await api.load())), "Listed. Nearby buildings can now see " + (L.name || k.name) + "."); }
     if (act === "listing-decline") return run(() => api.updateKitchen(k.id, { listing_status: "declined" }), "Listing declined. They can still serve the building that added them.");
@@ -7845,7 +7846,7 @@ const NETWORKS_MOMO = ["MTN", "Telecel", "AirtelTigo"];
 // Recent WhatsApp/SMS messages (team): what was sent, by which channel, and whether it arrived
 async function openMsgLog() {
   openSheet(`${sheetHead("Recent messages", "The last 60. Phone numbers are only visible to the team.")}<div id="mlBody" class="stack" style="gap:6px"><p class="small muted">Loading…</p></div>`);
-  const rows = await api.msgLog().catch(() => []), kindL = { login_code: "Sign-in code", vendor_invite: "Vendor invite", vendor_code: "Vendor PIN code", test: "Test", inbound: "Reply received", auto_reply: "Auto-reply" };
+  const rows = await api.msgLog().catch(() => []), kindL = { login_code: "Sign-in code", vendor_invite: "Vendor invite", vendor_alert: "Vendor alert", vendor_code: "Vendor PIN code", test: "Test", inbound: "Reply received", auto_reply: "Auto-reply" };
   const el = $("#mlBody"); if (!el) return;
   el.innerHTML = rows.length ? rows.map(r => `<div class="row small" style="justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:6px 0;flex-wrap:wrap">
     <span><b>${esc(kindL[r.kind] || r.kind)}</b> · <span class="num">${esc(fmtPhone("0" + String(r.phone || "").slice(3)))}</span>${r.detail ? `<span class="muted" style="display:block">${esc(String(r.detail).slice(0, 120))}</span>` : ""}</span>
@@ -8245,8 +8246,9 @@ async function route() {
   clearTimers(); closeSheet();
   if ($("#demoBar")) $("#demoBar").open = false;
   const old = $("#view"), fresh = old.cloneNode(false); old.replaceWith(fresh);   // drops old listeners
-  const qv = new URLSearchParams(location.search).get("v");   // a vendor's invite link: choppool.com/?v=CODE
-  if (qv) history.replaceState(null, "", location.pathname + "#vclaim-" + encodeURIComponent(qv));
+  const qp = new URLSearchParams(location.search), qv = qp.get("v"), qk = qp.get("k");
+  if (qv) history.replaceState(null, "", location.pathname + "#vclaim-" + encodeURIComponent(qv));   // a vendor's invite link: choppool.com/?v=CODE
+  else if (qk && /^[\w-]+$/.test(qk)) history.replaceState(null, "", location.pathname + "#kitchen-" + qk);   // a vendor alert on WhatsApp: choppool.com/?k=TOKEN
   const h = location.hash.slice(1);
   if (h === "phonetest" || h === "phonetest-off") {   // try phone + PIN sign-in on this phone before it's switched on for everyone
     local.set("cp_phonetest", h === "phonetest" ? true : null); history.replaceState(null, "", location.pathname + location.search);
