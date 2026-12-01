@@ -6065,7 +6065,7 @@ function dishRow(i, admin) {
     <div class="mbar"><button type="button" class="linkbtn small" data-mextra>+ Add extra</button><button type="button" class="linkbtn small" data-mgroup>+ Add a required choice</button>
       <span class="mmove"><button type="button" class="ghost" data-mup aria-label="Move dish up" title="Move up">${ARROW_UP}</button><button type="button" class="ghost" data-mdown aria-label="Move dish down" title="Move down">${ARROW_UP}</button></span></div></div>`;
 }
-const menuEditor = (items, ctx, admin) => `<div class="medit" data-medit="${esc(ctx)}">${api.scanMenu ? `<button type="button" class="mscan" data-mscan><span class="mscanic">${CAM}</span><span><b>Snap your menu</b><small>Photo of your menu board or price list. We fill in the dishes for you to check.</small></span></button>` : ""}<div class="mrows stack">${items.map(i => dishRow(i, admin)).join("")}${items.length ? "" : dishRow(null, admin)}</div>
+const menuEditor = (items, ctx, admin) => `<div class="medit" data-medit="${esc(ctx)}">${api.scanMenu ? `<button type="button" class="mscan" data-mscan><span class="mscanic">${CAM}</span><span><b>Upload your menu</b><small>A photo of your menu board or price list. We fill in the dishes for you to check.</small></span></button>` : ""}<div class="mrows stack">${items.map(i => dishRow(i, admin)).join("")}${items.length ? "" : dishRow(null, admin)}</div>
   <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><button type="button" class="ghost" data-madd>+ Add dish</button>${ctx === "setup" ? "" : `<button type="button" class="btn" data-msave>Save menu</button>`}</div>
   <p class="small muted">${ctx === "setup" ? "Extras: e.g. Extra chicken GHS 15, No shito GHS 0. You can add dish photos once your page is live." : "Extras: e.g. Extra chicken GHS 15, No shito GHS 0. Tap a picture to add a photo of the dish (saved dishes only)."}</p></div>`;
 // Everything in the editor, ready to save; removed saved dishes go off the menu
@@ -6129,17 +6129,18 @@ async function shrinkForScan(file) {
   const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
   return c.toDataURL("image/jpeg", 0.82).split(",")[1];
 }
-function startMenuScan(root) {
-  const ctx = root.dataset.medit, token = ctx.startsWith("vendor:") ? ctx.slice(7) : ctx === "setup" ? decodeURIComponent((location.hash.match(/^#vstart-(.+)$/) || [])[1] || "") : "";
+// o: { token, have: [names already on the menu], onAdd(rows) }. Without o, it fills the menu editor (root).
+function startMenuScan(root, o) {
+  const ctx = root ? root.dataset.medit : "", token = o ? o.token : ctx.startsWith("vendor:") ? ctx.slice(7) : ctx === "setup" ? decodeURIComponent((location.hash.match(/^#vstart-(.+)$/) || [])[1] || "") : "";
   const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
   inp.onchange = async () => { const f = inp.files && inp.files[0]; if (!f) return;
     openSheet(`${sheetHead("Reading your menu…", "This takes a few seconds")}<div class="scanwait"><span class="spin"></span></div>`);
     let R; try { R = await api.scanMenu(await shrinkForScan(f), token); } catch (er) { closeSheet(); return toast(cleanErr(er)); }
-    showMenuScan(root, R || {}); };
+    showMenuScan(root, R || {}, o); };
   inp.click();
 }
-function showMenuScan(root, R) {
-  const have = new Set(readMenu(root).filter(d => !d.removed).map(d => d.name.toLowerCase())), un = new Set((R.unsure || []).map(x => x.toLowerCase()));
+function showMenuScan(root, R, o) {
+  const have = new Set((o ? o.have : readMenu(root).filter(d => !d.removed).map(d => d.name)).map(n => String(n).toLowerCase())), un = new Set((R.unsure || []).map(x => x.toLowerCase()));
   const ds = (R.dishes || []).filter(d => d.name);
   if (!ds.length) return openSheet(`${sheetHead("Couldn't find dishes", "")}<p>${esc(R.note || "We couldn't read any dishes and prices in that photo.")}</p><p class="small muted">Try again closer up, in good light, with the whole price list in the photo. Or type the dishes.</p><button class="btn wide" data-close>OK</button>`);
   openSheet(`${sheetHead("We found " + ds.length + " dish" + (ds.length === 1 ? "" : "es"), "Check the names and prices")}
@@ -6156,6 +6157,7 @@ function showMenuScan(root, R) {
     const rows = [...$("#sheet").querySelectorAll(".scanrow")].filter(r => r.querySelector("input[type=checkbox]").checked).map(r => { const d = ds[+r.dataset.sn];
       return { name: r.querySelector("[data-s=name]").value.trim(), price: r.querySelector("[data-s=price]").value.trim(), addons: (d.extras || []).map(x => ({ name: x.name, price: x.price })) }; }).filter(d => d.name.length >= 2);
     if (!rows.length) return;
+    if (o) { closeSheet(); o.onAdd(rows); return toast("Added " + rows.length + " dish" + (rows.length === 1 ? "" : "es") + ". Check the prices, then tap Next."); }
     const box = root.querySelector(".mrows"), admin = root.dataset.medit.startsWith("admin");
     box.querySelectorAll(".mdish").forEach(r => { if (!r.dataset.item && !r.querySelector("[data-f=name]").value.trim() && !r.querySelector("[data-f=price]").value.trim()) r.remove(); });
     const first = box.children.length;
@@ -6901,7 +6903,7 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
           <div class="inline" style="grid-template-columns:1fr auto auto;align-items:end"><div><label for="msgTo">Send a test code to</label><input id="msgTo" inputmode="tel" placeholder="024 123 4567"></div><button type="button" class="ghost" data-msgtest="whatsapp">WhatsApp</button><button type="button" class="ghost" data-msgtest="sms">SMS</button></div>
           <button type="button" class="linkbtn" id="msgLogBtn" style="justify-self:start">See recent messages</button></div></section>`) : ""}
       ${isSuper && api.menuKey ? setForm(`<section class="card stack"><h2>Menu photos</h2>
-        <p class="small muted" style="margin:0">"Snap your menu" reads menu photos with a Claude API key (Supabase › Edge Functions › Secrets › ANTHROPIC_API_KEY). Keys last up to 30 days: put the date here and the dashboard reminds you 3 days before.</p>
+        <p class="small muted" style="margin:0">"Upload your menu" reads menu photos with a Claude API key (Supabase › Edge Functions › Secrets › ANTHROPIC_API_KEY). Keys last up to 30 days: put the date here and the dashboard reminds you 3 days before.</p>
         <div><label for="stMk">This key expires on</label><input id="stMk" name="menu_key_until" type="date" value="${esc(s.menu_key_until || "")}" style="max-width:200px"></div>
         <div class="row" style="justify-content:flex-start;gap:10px;flex-wrap:wrap"><button type="button" class="ghost" id="mkCheck">Check the key</button><span class="small" id="mkState"></span></div></section>`) : ""}
       ${isSuper ? setForm(`<section class="card stack"><h2>Team screens</h2><div><label for="rlIdle">Sign out after this many quiet minutes (5-60)</label><input id="rlIdle" name="admin_idle_min" inputmode="numeric" value="${esc(s.admin_idle_min ?? 15)}"></div>
@@ -8388,8 +8390,9 @@ async function viewVendorStart(token, startStep) {
     } else if (step === 2) {
       const have = new Set(f.dishes.map(x => x.name.toLowerCase()));
       const quick = [...new Set([...(d.suggested || []), ...COMMON_DISHES])].filter(x => !have.has(x.toLowerCase())).slice(0, 12);
-      const row = (x, n) => `<div class="drow" data-drow><input data-dn aria-label="Dish" value="${esc(x.name)}" placeholder="Dish name"><input data-dp aria-label="Price in cedis" inputmode="decimal" value="${esc(x.price || "")}" placeholder="GHS"><button type="button" class="iconbtn sm" data-drm="${n}" aria-label="Remove dish">${ICON.close}</button></div>`;
-      $("#view").innerHTML = vh("Your menu", "Tap a dish to add it, then type your price.") + note + `<section class="card stack">${bar(2)}
+      const row = (x, n) => `<div class="drow" data-drow><input data-dn aria-label="Dish" value="${esc(x.name)}" placeholder="Dish name"><input data-dp aria-label="Price in cedis" inputmode="decimal" value="${esc(x.price || "")}" placeholder="GHS"><button type="button" class="iconbtn sm" data-drm="${n}" aria-label="Remove dish">${ICON.close}</button></div>${(x.addons || []).filter(a => !a.group).length ? `<p class="small muted" style="margin:-2px 0 2px 4px">Extras: ${x.addons.filter(a => !a.group).map(a => esc(a.name) + (Number(a.price) > 0 ? " " + money(a.price) : "")).join(", ")}</p>` : ""}`;
+      $("#view").innerHTML = vh("Your menu", api.scanMenu ? "Upload a photo of your menu, or tap a dish and type your price." : "Tap a dish to add it, then type your price.") + note + `<section class="card stack">${bar(2)}
+        ${api.scanMenu ? `<button type="button" class="mscan" id="vsScan" style="margin:0"><span class="mscanic">${CAM}</span><span><b>Upload your menu</b><small>A photo of your menu board or price list. We fill in the dishes for you to check.</small></span></button>` : ""}
         ${quick.length ? `<div class="chips" id="vsQuick">${quick.map(x => `<button type="button" class="tog" data-quick="${esc(x)}">+ ${esc(x)}</button>`).join("")}</div>` : ""}
         <div class="stack" id="vsRows" style="gap:8px">${f.dishes.map(row).join("")}</div>
         <button type="button" class="ghost" id="vsAdd" style="justify-self:start">+ Another dish</button>
@@ -8400,6 +8403,8 @@ async function viewVendorStart(token, startStep) {
       const addRow = name => { sync(); f.dishes.push({ name, price: "" }); draw(); const ins = document.querySelectorAll("[data-dp]"); (name ? ins[ins.length - 1] : document.querySelectorAll("[data-dn]")[ins.length - 1])?.focus(); };
       $("#vsQuick")?.addEventListener("click", e => { const b = e.target.closest("[data-quick]"); if (b) addRow(b.dataset.quick); });
       $("#vsAdd").addEventListener("click", () => addRow(""));
+      $("#vsScan")?.addEventListener("click", () => { sync(); startMenuScan(null, { token, have: f.dishes.map(x => x.name).filter(Boolean),
+        onAdd: rows => { f.dishes = f.dishes.filter(x => x.name || x.price).concat(rows.map(r => ({ name: r.name, price: String(r.price || ""), addons: r.addons || [] }))); draw(); } }); });
       $("#vsRows").addEventListener("click", e => { const b = e.target.closest("[data-drm]"); if (!b) return; sync(); f.dishes.splice(+b.dataset.drm, 1); draw(); });
       $("#vsBack").addEventListener("click", () => { sync(); step = 1; draw(); });
       $("#vsNext").addEventListener("click", () => { sync(); const ok = f.dishes.filter(x => x.name.length >= 2 && Number(x.price) > 0);

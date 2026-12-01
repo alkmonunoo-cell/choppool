@@ -2,6 +2,11 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 1 Dec 2026 · "Upload your menu" for new vendors
+- The menu photo button is now called "Upload your menu" (photo from the camera or the gallery).
+- Invited vendors' setup link (step 2, Your menu) has it too: the dishes, prices and extras fill in the list, then she checks the prices and taps Next. Extras now show under each dish there.
+- No database change.
+
 ## 1 Dec 2026 · Menu photo key reminder (update 60)
 - Admin › Settings › Menu photos: "This key expires on" date and a "Check the key" button (free check, lists models only).
 - Dashboard (owner): a "Needs you now" note 3 days before the key expires, when it has expired, or as soon as a menu photo fails because the key is wrong/expired or the API account is out of credit. "Fix" opens Settings.
