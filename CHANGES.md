@@ -2,6 +2,14 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 1 Dec 2026 · Snap your menu (update 59)
+- Menu editor (vendor page, vendor setup link, Admin › vendor, Admin › new vendor): "Snap your menu" button. A photo of the menu board or price list is read by AI (new `menuscan` server function), and the dishes, prices and extras appear as a checklist. Unclear prices are marked "Check this price"; dishes already on the menu start unticked.
+- Ticked dishes go into the editor (highlighted), and are saved with the normal Save menu, so new paid dishes still wait for the owner's approval. Nothing is saved by the scan itself.
+- Limits: 12 scans a day per vendor, 60 per team member. Photos are shrunk on the phone first (max 1600px) and are not stored.
+- Database: table menu_scans (who scanned, when, how many dishes; team can read).
+- Needs the ANTHROPIC_API_KEY secret in Supabase and the menuscan function deployed with Verify JWT off. Without the key the button explains that menu photos aren't switched on yet.
+- Undo: revert the commit and delete the menuscan function; the table can stay.
+
 ## 1 Dec 2026 · Owed to each vendor on the dashboard (update 58)
 - Dashboard (owner): "Owed to vendors" now lists each vendor for the day: food, ChopPool fee, what she didn't have, and what she's owed. The total adds up the vendors.
 - Money owed: each seller's amount due now takes off items she didn't have (update 57), and the line shows "didn't have −GHS x".

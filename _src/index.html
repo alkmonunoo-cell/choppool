@@ -393,6 +393,14 @@ table.pnl .neg, .dtile .neg { color: var(--danger); }
 .seg3 .tog { flex: 1 1 140px; }
 [data-feebox] [hidden] { display: none !important; }
 [data-medit="setup"] .mphoto { pointer-events: none; }
+.mscan { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; margin-bottom: 12px; border: 1.5px dashed var(--line-2, var(--line)); border-radius: 14px; background: var(--surface-2); color: var(--ink); }
+.mscan b { display: block; font-size: 15px; } .mscan small { display: block; color: var(--muted); font-size: 12.5px; font-weight: 500; line-height: 1.35; margin-top: 2px; }
+.mscanic { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; } .mscanic svg { width: 18px; height: 18px; }
+.scanwait { display: grid; place-items: center; padding: 28px 0; } .scanwait .spin { width: 28px; height: 28px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+.scanlist { display: grid; gap: 0; margin: 4px 0 10px; } .scanrow { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); } .scanrow:last-child { border-bottom: 0; }
+.scanrow.dup .scanmain { opacity: .6; } .scanchk { padding-top: 10px; } .scanchk input { width: 20px; height: 20px; accent-color: var(--accent); }
+.scanmain { flex: 1; min-width: 0; } .scanf { display: grid; grid-template-columns: 1fr 84px; gap: 8px; } .scanx { margin: 4px 0 0; } .scanwarn { color: var(--danger); font-weight: 700; }
+.mdish.scanned { box-shadow: 0 0 0 2px var(--accent) inset; }
 [data-medit="setup"] .mphoto .cam { display: none; }
 .wa { display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; background: #1F8F4E; color: #fff; font-weight: 700; padding: 14px; border-radius: 14px; }
 .wa.quiet { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
@@ -1925,6 +1933,9 @@ function makeDemoApi() {
     // Feedback: photos kept on this page as data links in the demo
     async uploadFeedbackPhoto(batch, n, blob) { return await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); }); },
     async notifications(ids) { return []; },
+    async scanMenu(image, token) { await new Promise(r => setTimeout(r, 900));
+      return { dishes: [{ name: "Waakye", price: 30, extras: [{ name: "Egg", price: 5 }, { name: "Fish", price: 10 }, { name: "Wele", price: 8 }] }, { name: "Jollof (small)", price: 25, extras: [{ name: "Chicken", price: 15 }] },
+        { name: "Jollof (big)", price: 35, extras: [{ name: "Chicken", price: 15 }] }, { name: "Banku and tilapia", price: 60, extras: [] }], unsure: ["Banku and tilapia"], note: "" }; },
     async soldOutList(d) { return soldOut.filter(x => x.order_date === d).map(x => ({ item_id: x.item_id, addon: x.addon })); },
     async kitchenSoldOut(t, item, addon, on, d) { const k = byToken(kitchens, "token", t), m = items.find(i => i.id === item && i.kitchen_id === k.id); if (!m) throw new Error("Not on your menu.");
       d = d || orderDate(settings); const i = soldOut.findIndex(x => x.item_id === item && x.addon === (addon || "") && x.order_date === d);
@@ -2291,8 +2302,8 @@ function makeSupabaseApi() {
     return data;
   }
   // Calls the sms server function (WhatsApp/SMS messages); its refusals come back as plain sentences
-  async function msgFn(body) {
-    const { data, error } = await sb.functions.invoke("sms", { body });
+  async function msgFn(body, fn) {
+    const { data, error } = await sb.functions.invoke(fn || "sms", { body });
     if (error) { let m = ""; try { const b = await error.context.json(); m = b.error || b.message || ""; } catch (e) {}
       if (!m && error.name === "FunctionsFetchError") m = "Couldn't reach ChopPool. Check your connection and try again.";
       throw new Error(m || "Something went wrong. Try again in a minute."); }
@@ -2345,6 +2356,7 @@ function makeSupabaseApi() {
     sendInvite: id => msgFn({ action: "invite", kitchen: id }),
     async myVendorInvites() { const r = await sb.rpc("my_vendor_invites"); return r.error ? [] : r.data || []; },
     vendorRemind: id => rpc("vendor_remind", { p_kitchen: id }),
+    scanMenu: (image, token) => msgFn({ image, token: token || undefined }, "menuscan"),   // update 59: read a menu photo
     // Update 57: sold out today, and items the vendor didn't have
     async soldOutList(d) { const r = await sb.from("sold_out").select("item_id,addon").eq("order_date", d); return r.error ? [] : r.data || []; },
     kitchenSoldOut: (t, item, addon, on, d) => rpc("kitchen_sold_out", { p_token: t, p_item: item, p_addon: addon || "", p_on: !!on, p_date: d || null }),
@@ -6048,7 +6060,7 @@ function dishRow(i, admin) {
     <div class="mbar"><button type="button" class="linkbtn small" data-mextra>+ Add extra</button><button type="button" class="linkbtn small" data-mgroup>+ Add a required choice</button>
       <span class="mmove"><button type="button" class="ghost" data-mup aria-label="Move dish up" title="Move up">${ARROW_UP}</button><button type="button" class="ghost" data-mdown aria-label="Move dish down" title="Move down">${ARROW_UP}</button></span></div></div>`;
 }
-const menuEditor = (items, ctx, admin) => `<div class="medit" data-medit="${esc(ctx)}"><div class="mrows stack">${items.map(i => dishRow(i, admin)).join("")}${items.length ? "" : dishRow(null, admin)}</div>
+const menuEditor = (items, ctx, admin) => `<div class="medit" data-medit="${esc(ctx)}">${api.scanMenu ? `<button type="button" class="mscan" data-mscan><span class="mscanic">${CAM}</span><span><b>Snap your menu</b><small>Photo of your menu board or price list. We fill in the dishes for you to check.</small></span></button>` : ""}<div class="mrows stack">${items.map(i => dishRow(i, admin)).join("")}${items.length ? "" : dishRow(null, admin)}</div>
   <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><button type="button" class="ghost" data-madd>+ Add dish</button>${ctx === "setup" ? "" : `<button type="button" class="btn" data-msave>Save menu</button>`}</div>
   <p class="small muted">${ctx === "setup" ? "Extras: e.g. Extra chicken GHS 15, No shito GHS 0. You can add dish photos once your page is live." : "Extras: e.g. Extra chicken GHS 15, No shito GHS 0. Tap a picture to add a photo of the dish (saved dishes only)."}</p></div>`;
 // Everything in the editor, ready to save; removed saved dishes go off the menu
@@ -6104,8 +6116,53 @@ function menuProblem(list) {
   }
   return null;
 }
+// Update 59: a photo of the menu fills in the editor (the vendor checks it, then saves as usual)
+async function shrinkForScan(file) {
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("Couldn't open that photo. Try another one.")); i.src = URL.createObjectURL(file); });
+  const sc = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+  c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
+  return c.toDataURL("image/jpeg", 0.82).split(",")[1];
+}
+function startMenuScan(root) {
+  const ctx = root.dataset.medit, token = ctx.startsWith("vendor:") ? ctx.slice(7) : ctx === "setup" ? decodeURIComponent((location.hash.match(/^#vstart-(.+)$/) || [])[1] || "") : "";
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
+  inp.onchange = async () => { const f = inp.files && inp.files[0]; if (!f) return;
+    openSheet(`${sheetHead("Reading your menu…", "This takes a few seconds")}<div class="scanwait"><span class="spin"></span></div>`);
+    let R; try { R = await api.scanMenu(await shrinkForScan(f), token); } catch (er) { closeSheet(); return toast(cleanErr(er)); }
+    showMenuScan(root, R || {}); };
+  inp.click();
+}
+function showMenuScan(root, R) {
+  const have = new Set(readMenu(root).filter(d => !d.removed).map(d => d.name.toLowerCase())), un = new Set((R.unsure || []).map(x => x.toLowerCase()));
+  const ds = (R.dishes || []).filter(d => d.name);
+  if (!ds.length) return openSheet(`${sheetHead("Couldn't find dishes", "")}<p>${esc(R.note || "We couldn't read any dishes and prices in that photo.")}</p><p class="small muted">Try again closer up, in good light, with the whole price list in the photo. Or type the dishes.</p><button class="btn wide" data-close>OK</button>`);
+  openSheet(`${sheetHead("We found " + ds.length + " dish" + (ds.length === 1 ? "" : "es"), "Check the names and prices")}
+    <div class="scanlist">${ds.map((d, n) => { const dup = have.has(d.name.toLowerCase()), chk = un.has(d.name.toLowerCase()) || !(d.price > 0);
+      return `<div class="scanrow${dup ? " dup" : ""}" data-sn="${n}"><label class="scanchk"><input type="checkbox"${dup ? "" : " checked"} aria-label="Add ${esc(d.name)}"></label>
+        <div class="scanmain"><div class="scanf"><input data-s="name" value="${esc(d.name)}" aria-label="Dish"><input data-s="price" inputmode="decimal" value="${d.price > 0 ? esc(d.price) : ""}" placeholder="GHS" aria-label="Price GHS"></div>
+        ${(d.extras || []).length ? `<p class="small muted scanx">${d.extras.map(x => "+ " + esc(x.name) + (x.price > 0 ? " " + money(x.price) : "")).join(" · ")}</p>` : ""}
+        ${dup ? `<p class="small muted scanx">Already on your menu</p>` : chk ? `<p class="small scanx scanwarn">Check this price</p>` : ""}</div></div>`; }).join("")}</div>
+    <p class="small muted">Extras come with each dish. You can change anything after adding, before you save.</p>
+    <button class="btn wide" id="scanAdd">Add to my menu</button>`);
+  const sync = () => { const n = $("#sheet").querySelectorAll(".scanrow input[type=checkbox]:checked").length; $("#scanAdd").disabled = !n; $("#scanAdd").textContent = n ? "Add " + n + " dish" + (n === 1 ? "" : "es") + " to my menu" : "Tick the dishes to add"; };
+  $("#sheet").addEventListener("change", sync); sync();
+  $("#scanAdd").addEventListener("click", () => {
+    const rows = [...$("#sheet").querySelectorAll(".scanrow")].filter(r => r.querySelector("input[type=checkbox]").checked).map(r => { const d = ds[+r.dataset.sn];
+      return { name: r.querySelector("[data-s=name]").value.trim(), price: r.querySelector("[data-s=price]").value.trim(), addons: (d.extras || []).map(x => ({ name: x.name, price: x.price })) }; }).filter(d => d.name.length >= 2);
+    if (!rows.length) return;
+    const box = root.querySelector(".mrows"), admin = root.dataset.medit.startsWith("admin");
+    box.querySelectorAll(".mdish").forEach(r => { if (!r.dataset.item && !r.querySelector("[data-f=name]").value.trim() && !r.querySelector("[data-f=price]").value.trim()) r.remove(); });
+    const first = box.children.length;
+    box.insertAdjacentHTML("beforeend", rows.map(d => dishRow(d, admin)).join(""));
+    [...box.children].slice(first).forEach(r => { r.classList.add("scanned"); r.querySelectorAll(".mextra[data-orig]").forEach(x => { x.removeAttribute("data-orig"); x.removeAttribute("data-oprice"); }); dishThumb(r); });
+    closeSheet(); box.children[first]?.scrollIntoView({ behavior: "smooth", block: "center" });
+    toast("Added " + rows.length + " dish" + (rows.length === 1 ? "" : "es") + ". Check them, then " + (root.querySelector("[data-msave]") ? "tap Save menu." : "carry on."));
+  });
+}
 function menuEditorClick(e) {
   const t = e.target, root = t.closest("[data-medit]"); if (!root) return false;
+  if (t.closest("[data-mscan]")) { startMenuScan(root); return true; }
   const mv = t.closest("[data-mup], [data-mdown]");
   if (mv) { const r = mv.closest(".mdish"), up = mv.hasAttribute("data-mup"); let o = up ? r.previousElementSibling : r.nextElementSibling;
     while (o && o.classList.contains("hidden")) o = up ? o.previousElementSibling : o.nextElementSibling;
