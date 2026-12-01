@@ -3047,7 +3047,7 @@ function openAccount(reason, startMode, page) {
   const head = (t, sub) => page ? `<div><h1 style="margin:0">${esc(t)}</h1><p class="muted" style="margin:6px 0 0">${esc(sub)}</p></div>` : sheetHead(t, sub);
   const finish = async () => {
     local.set("cp_had_account", true); await afterSignIn();
-    const first = String((S.user && S.user.name) || "").trim().split(/\s+/)[0], hi = mode === "signup" ? "Welcome to the ChopFam" + (first ? ", " + first : "") + " 👋" : "";
+    const first = String((S.user && S.user.name) || "").trim().split(/\s+/)[0], hi = mode === "signup" ? "Excited to have you as part of the ChopFam" + (first ? ", " + first : "") + " 👋" : "";
     if (page) { await route(); if (S.noSite && !$("#ttPage")) setTimeout(() => openSitePicker(), 250); toast(hi || "Welcome back to ChopPool"); }
     else { closeSheet(); toast(hi ? hi + " Cashback from your orders now goes to your wallet." : "You're signed in. Cashback from your orders now goes to your wallet."); }
   };

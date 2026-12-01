@@ -3,7 +3,7 @@
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
 ## 1 Dec 2026 · ChopPoolers and the ChopFam (update 61)
-- Sign-up: "Welcome to the ChopFam, {first name} 👋". Sign-up email heading: "Welcome to the ChopFam" (ChopPool-emails.md; paste into Supabase › Auth › Email templates).
+- Sign-up: "Excited to have you as part of the ChopFam, {first name} 👋". Sign-up email heading: "Excited to have you as part of the ChopFam" (ChopPool-emails.md; paste into Supabase › Auth › Email templates).
 - Home header: "ChopFam · {n} ChopPoolers" above the building name once 5+ people ordered there in the last 30 days (else "Delivering to").
 - Pool alerts: as a pool grows (3, 5, 8, 12, 16, 20 people), those already in it get "2 ChopPoolers just joined your {vendor} pool". Not sent when "1 seat left" applies; newcomers aren't told about themselves. Can be muted ("More ChopPoolers join your pool").
 - Savings milestone: a one-time card on Home at GHS 20, 50, 100, 200, 500, 1000 of delivery cashback: "You've saved GHS x as a ChopPooler".
