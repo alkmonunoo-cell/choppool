@@ -2,6 +2,11 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 1 Dec 2026 · Cleaner order cards (app only, no database change)
+- Card shows vendor, dishes, code, progress bar, one status line and only the action needed now (Got my food / Pay / Fix payment, Share while the pool is open, Keep my cashback for guests). "You can change this until …" while changes are allowed, and "Details ›".
+- Tap the card (or Details) for the bill: dishes, food, delivery (full trip), service fee, payment fee, total, wallet used, how it was paid, shared delivery and cashback, meals, delivery time, drop point; Add a plate, Share, Report a problem, Cancel order.
+- Calmer colours: no orange outline, no step labels, neutral "Got everything?" panel, grey delivery text. Undo: revert the commit.
+
 ## Update 56 · 1 Dec 2026 · WhatsApp alerts for vendors
 - Vendors get WhatsApp (or SMS when it's on) alerts: new pool (confirm by … / or "orders close at …" when she's already cooking), one reminder before her confirm deadline, and "orders closed" with the count by dish and the ready time. Sent to her number and the branch phone. Each once per pool/day.
 - Vendors already cooking (confirmed for the day) now also get the "New pool" phone alert.

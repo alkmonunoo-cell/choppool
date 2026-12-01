@@ -139,6 +139,11 @@ p { margin: 0; }
 .ttfull > div { display: grid; gap: 4px; margin-top: 10px; max-height: 45vh; overflow: auto; padding-right: 4px; line-height: 1.5; }
 .ttfull p { margin: 0 0 8px; }
 .ttok { align-items: flex-start; }
+.dshare { color: var(--muted); } .dshare strong { color: var(--ink); }
+.ofoot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: -4px; } .order-card .linkbtn.odet { font-weight: 700; color: var(--muted); }
+.sharebtn.sm { width: 40px; height: 40px; border-radius: 12px; } .sharebtn.sm svg { width: 17px; height: 17px; }
+.order-card[data-ocard] { cursor: pointer; }
+.odl { margin: 0 0 12px; } .odl .sub, .odl .tot { font-weight: 700; } .odl .tot span, .odl .tot strong { font-size: 15.5px; }
 .opaid { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 0; } .opaid b { font-size: 15px; }
 .pkrow .pamt { font-weight: 700; font-size: 14px; white-space: nowrap; justify-self: end; padding-top: 6px; border-top: 1px dashed var(--line); width: 100%; text-align: right; }
 .mtable td, .mtable th { white-space: nowrap; } .mtable td.neg { color: var(--danger); }
@@ -202,7 +207,7 @@ button.hero-stat::after { content: "›"; position: absolute; right: 9px; top: 6
 .hero-stat b.xs { font-size: 12px; letter-spacing: -.01em; }
 button.hero-stat { padding-right: 18px !important; }
 button.hero-stat::after { right: 7px; }
-.recv { display: grid; gap: 8px; padding: 12px; border-radius: 14px; background: var(--ok-soft); color: var(--ink); font-weight: 600; }
+.recv { display: grid; gap: 8px; padding: 12px; border-radius: 14px; background: var(--surface-2); color: var(--ink); font-weight: 600; }
 .solo .row .btn, .solo .row .ghost { padding: 9px 12px; }
 .sumhint { display: block; font-size: 12px; font-weight: 500; color: var(--muted); margin-top: 1px; }
 .hero-stat b .ampm { font-size: .6em; font-weight: 700; margin-left: 2px; letter-spacing: -.02em; }
@@ -1122,12 +1127,12 @@ body:not(.on-home) #bell, body:not(.on-home) #theme { display: none; }
 .minus1 { width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; padding: 0; border: 1.5px solid var(--line); background: var(--surface); color: var(--danger); cursor: pointer; }
 .minus1 .gl { width: 12px; height: 12px; stroke-width: 2.6; }
 .minus1:active { transform: scale(.92); }
-.order-card.next { box-shadow: 0 0 0 1.5px var(--accent), var(--shadow); }
+.order-card.next { box-shadow: 0 0 0 1.5px var(--line), var(--shadow); }
 .steps4 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .steps4 i { height: 5px; border-radius: 9px; background: var(--surface-2); display: block; }
 .steps4 i.on { background: var(--ok); }
 .steps4l { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; font-size: 12px; color: var(--muted); margin-top: -6px; }
-.steps4l span.on { color: var(--ok); font-weight: 800; }
+.steps4l span.on { color: var(--muted); font-weight: 600; } .steps4l span.cur { color: var(--ink); font-weight: 800; }
 .olist { background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); overflow: hidden; }
 .orow { display: flex; gap: 12px; align-items: center; padding: 11px 12px; width: 100%; border: none; background: none; text-align: left; color: inherit; font: inherit; }
 .orow + .orow { border-top: 1px solid var(--line); }
@@ -3226,6 +3231,8 @@ async function viewOrder() {
       const oldest = (S.hist || []).reduce((m, o) => !m || o.created_at < m ? o.created_at : m, null);
       api.orderHistory(oldest).then(r => { const have = new Set((S.hist || []).map(o => o.id)); S.hist = (S.hist || []).concat((r || []).filter(o => !have.has(o.id))); S.histMore = (r || []).length >= 20; renderOrders(); }).catch(() => { hm.disabled = false; hm.textContent = "Load more"; }); return; }
     const vd = e.target.closest("[data-vendor]"); if (vd) return openVendor(vd.dataset.vendor);
+    const od = e.target.closest("[data-odetail]"); if (od) return openOrderDetails(od.dataset.odetail);
+    const ocd = e.target.closest(".order-card[data-ocard]"); if (ocd && !e.target.closest("button, a, input, select, textarea, label, [data-share]")) return openOrderDetails(ocd.dataset.ocard);
     const pn = e.target.closest("[data-paynow]"); if (pn) return payFromOrders(pn);
     const fx = e.target.closest("[data-fixpay]"); if (fx) return openFixPayment((S.mine || []).find(o => o.id === fx.dataset.fixpay), fx.dataset.mode);
     if (soloClick(e)) return;
@@ -4437,11 +4444,11 @@ function openLessPlates(mainId, key) {
   });
 }
 // What this order cost in total (dish, extras, delivery, service, all plates in the same checkout); paid = mobile money + wallet credit
-function paidLine(o, kids) {
+function paidLine(o, kids, compact) {
   if (["quote_requested", "quoted", "cancelled"].includes(o.status)) return "";
   const xs = [o, ...kids], tot = x => Number(x.amount_due || 0) + Number(x.wallet_used || 0) + Number(x.carried_amount || 0);
   const paid = xs.filter(x => ["paid", "collected"].includes(x.status)).reduce((t, x) => t + tot(x), 0), due = xs.filter(x => x.status === "pending").reduce((t, x) => t + Number(x.amount_due || 0), 0);   // still owed (wallet part already taken)
-  return (paid > 0 ? `<p class="small opaid"><span>Paid</span><b class="num">${money(paid)}</b><span class="muted">incl. delivery and service</span></p>` : "")
+  return (paid > 0 && !compact ? `<p class="small opaid"><span>Paid</span><b class="num">${money(paid)}</b><span class="muted">incl. delivery and service</span></p>` : "")
     + (due > 0 ? `<p class="small opaid"><span>To pay</span><b class="num">${money(due)}</b><span class="muted">${o.pay_issue ? "" : (S.unpaid || []).some(u => u.id === o.id) ? "not paid yet" : "payment being checked"}</span></p>` : "");
 }
 function orderCard(o, all, next) {
@@ -4453,9 +4460,9 @@ function orderCard(o, all, next) {
         const can = removable(o, liveKids, g.key) > 0;   // plates of this dish you could take off now
         return `<p class="small odish" style="font-weight:600">${can ? `<button class="minus1" data-lessplates="${esc(o.id)}" data-key="${esc(g.key)}" aria-label="Remove ${esc(g.name)} plates">${GLYPH.minus}</button>` : ""}<span>${g.qty} × ${esc(g.name)}${g.extra ? ` <span class="muted" style="font-weight:500">· ${esc(g.extra)}</span>` : ""}</span></p>`; }).join("")}${liveKids.length ? `<p class="small muted">Same code, packed together</p>` : ""}</div>
       <div class="c"><span>Code</span><b class="num">${esc(o.code)}</b></div></div>
-      ${["quote_requested", "quoted"].includes(o.status) ? "" : `<div class="steps4" aria-label="Progress ${s4} of 5">${[1, 2, 3, 4, 5].map(n => `<i class="${n <= s4 ? "on" : ""}"></i>`).join("")}</div><div class="steps4l">${STEP_LABELS.map((l, n) => `<span class="${n < s4 ? "on" : ""}">${l}</span>`).join("")}</div>`}
+      ${["quote_requested", "quoted"].includes(o.status) ? "" : `<div class="steps4" aria-label="${esc(STEP_LABELS[Math.max(0, s4 - 1)] || "")}: step ${s4} of 5">${[1, 2, 3, 4, 5].map(n => `<i class="${n <= s4 ? "on" : ""}"></i>`).join("")}</div>`}
       <p class="status-text">${esc(statusLine(o))}</p>
-      ${paidLine(o, liveKids)}
+      ${paidLine(o, liveKids, true)}
       ${o.status === "quoted" ? quoteBreakdown(o) + (o.quote_pay_by ? `<p class="small" style="font-weight:700;color:var(--warn-ink, var(--accent-2))" data-paywin="${esc(o.quote_pay_by)}">${payWindowText(o.quote_pay_by)}</p>` : "") + `<button class="btn wide" data-pay="${esc(o.id)}">Pay ${money(o.amount_due)}</button>` : ""}
       ${soloBanner(o)}
       ${canConfirm(o) ? `<div class="recv"><span>Got everything?</span><div class="row" style="gap:8px"><button class="btn" data-gotit="${esc(o.id)}">Got my food</button><button class="ghost" data-problem="${esc(o.id)}">Report a problem</button></div></div>` : ""}
@@ -4463,9 +4470,56 @@ function orderCard(o, all, next) {
       ${o.status === "pending" && o.pay_issue ? `<div class="vbanner bad" style="display:grid;gap:10px"><span><b>${o.pay_issue === "short" ? "Your payment was short" : "We couldn't find your payment"}</b> · ${money(dueWithTray(o))} for code ${esc(o.code)}. Fix it before ${fmtTime(S.settings.cutoff)} so your lunch counts.</span>
         <div class="row" style="gap:8px;flex-wrap:wrap">${o.pay_issue === "short" ? `<button class="btn" data-fixpay="${esc(o.id)}" data-mode="rest">Pay the rest</button>` : `<button class="btn" data-fixpay="${esc(o.id)}" data-mode="ref">Fix the reference</button><button class="ghost" data-fixpay="${esc(o.id)}" data-mode="again">Pay again</button>`}</div></div>` : ""}
       ${liveKids.filter(c => c.status === "pending" && !isTrayKid(c)).length ? `<p class="small muted">Added plate: payment being checked.</p>` : ""}${liveKids.some(c => (S.unpaid || []).some(u => u.id === c.id)) ? `<p class="small muted">Added plate: not paid yet.</p>` : ""}
-      ${savingLine(o)}
-      ${canAddPlate(o) || shareablePool(o) ? `<div class="minebtns">${canAddPlate(o) ? `<button class="btn wide" data-addplate="${esc(o.id)}">${SV('<path d="M12 5v14M5 12h14"/>', 18)} Add a plate</button>` : ""}${shareablePool(o) ? `<button class="ghost sharebtn" data-share="${esc(o.site_id)},${esc(o.kitchen_id)}" aria-label="Share this pool">${SHARE}</button>` : ""}</div>` : ""}
-      ${canCancel(o) ? `<div class="row" style="justify-content:flex-start"><button class="linkbtn" data-cancel="${esc(o.id)}" style="color:var(--danger)">Cancel order</button></div>` : ""}</article>`;
+      ${savingLine(o, true)}
+      <div class="ofoot">${canCancel(o) || canAddPlate(o) ? `<span class="small muted">You can change this until ${fmtTime(S.settings.cutoff)}</span>` : "<span></span>"}
+        <span class="row" style="gap:6px">${shareablePool(o) ? `<button class="ghost sharebtn sm" data-share="${esc(o.site_id)},${esc(o.kitchen_id)}" aria-label="Share this pool">${ICON.share || "Share"}</button>` : ""}<button class="linkbtn odet" data-odetail="${esc(o.id)}">Details ›</button></span></div></article>`;
+}
+// Tap an order: the full bill, delivery and cashback, the pool, and what you can still do
+function openOrderDetails(id) {
+  const all = [...(S.mine || []), ...(S.hist || [])], o = all.find(x => x.id === id); if (!o) return;
+  const k = menuOf(o.kitchen_id) || {}, site = siteOf(o.site_id) || {}, kids = all.filter(c => c.parent_id === o.id && c.status !== "cancelled"), xs = [o, ...kids];
+  const live = xs.filter(x => x.status !== "cancelled"), meals = live.reduce((t, x) => t + Number(x.qty || 0), 0);
+  const food = x => (Number(x.quote_price ?? x.unit_price) + Number(x.addons_total || 0)) * Number(x.qty || 0);
+  const svc = x => Number(x.service_fee || 0) * (x.fee_per_meal ? Number(x.qty || 0) : 1);
+  const foodT = live.reduce((t, x) => t + food(x), 0), delT = live.reduce((t, x) => t + Number(x.max_fee || 0) * Number(x.qty || 0), 0), svcT = live.reduce((t, x) => t + svc(x), 0);
+  const wal = live.reduce((t, x) => t + Number(x.wallet_used || 0), 0), carried = live.reduce((t, x) => t + Number(x.carried_amount || 0), 0);
+  const paidNow = live.filter(x => ["paid", "collected"].includes(x.status)).reduce((t, x) => t + Number(x.amount_due || 0), 0), owed = live.filter(x => x.status === "pending").reduce((t, x) => t + Number(x.amount_due || 0), 0);
+  const psFee = o.pay_via === "paystack" && (S.settings || {}).paystack_fee_from && String(o.order_date) >= S.settings.paystack_fee_from ? psFeeOn(paidNow) : 0;
+  const total = foodT + delT + svcT;
+  const row = (l, v, cls) => `<div${cls ? ` class="${cls}"` : ""}><span>${l}</span><strong class="num">${v < 0 ? "−" : ""}${money(Math.abs(v))}</strong></div>`;
+  const dishes = groupDishes(live).map(g => row(esc(g.qty + " × " + g.name) + (g.extra ? `<span class="small muted" style="display:block">${esc(g.extra)}</span>` : ""), live.filter(x => dishKey(x) === g.key).reduce((t, x) => t + food(x), 0))).join("");
+  const v = Number(o.saving) || 0, closed = new Date() >= at(o.order_date, S.settings.cutoff);
+  const share = meals ? Math.max(0, (delT - v) / meals) : 0;
+  const cb = !v || o.status === "cancelled" ? "" : o.cashback_posted ? money(v) + " cashback added to your wallet."
+    : !o.has_account ? money(v) + " cashback is waiting. Create a free account to keep it."
+    : !closed ? "About " + money(v) + " comes back to your wallet after orders close." : money(v) + " comes back to your wallet once you've got your lunch.";
+  openSheet(`${sheetHead(esc(k.public_name || "Your order"), "Code " + esc(o.code) + " · " + esc(statusLine(o)))}
+    <div class="ledger odl">
+      ${dishes}
+      ${groupDishes(live).length > 1 ? row("Food", foodT, "sub") : ""}
+      ${row("Delivery, full trip" + (meals > 1 ? ` <span class="small muted">(${money(Number(o.max_fee || 0))} a meal)</span>` : ""), delT)}
+      ${svcT ? row("Service fee", svcT) : ""}
+      ${psFee ? row("Payment fee", psFee) : ""}
+      ${row("<strong>Total</strong>", total + psFee, "tot")}
+      ${wal ? row("From your wallet", -wal) : ""}${carried ? row("From an earlier order", -carried) : ""}
+      ${paidNow ? row("Paid by " + (o.pay_via === "paystack" ? "mobile money or card" : o.pay_via === "wallet" ? "wallet" : "mobile money"), paidNow + psFee) : ""}${owed ? row("<strong>Still to pay</strong>", owed, "tot") : ""}
+    </div>
+    ${v && o.status !== "cancelled" ? `<div class="note stack" style="gap:4px"><span><strong>Delivery is shared.</strong> You paid the full trip; your share is now <strong>${money(share)} a meal</strong>.</span><span class="small">${esc(cb)}</span></div>` : ""}
+    <div class="ledger odl">
+      <div><span>Your meals</span><strong>${meals}</strong></div>
+      <div><span>Lunch arrives</span><strong>around ${fmtTime(S.settings.delivery_time)}</strong></div>
+      ${site.drop_point ? `<div><span>Collect at</span><strong>${esc(site.drop_point)}</strong></div>` : ""}
+    </div>
+    <div class="stack" style="gap:8px">
+      ${canAddPlate(o) ? `<button class="btn wide" id="odAdd">${SV('<path d="M12 5v14M5 12h14"/>', 18)} Add a plate</button>` : ""}
+      ${shareablePool(o) ? `<button class="ghost wide" id="odShare">${ICON.share} Share this pool</button>` : ""}
+      ${["paid", "collected"].includes(o.status) && !o.problem && !o.parent_id && (o.status === "collected" || ["delivered", "arriving", "picked_up"].includes(o.pool_status)) ? `<button class="ghost wide" id="odProb">Report a problem</button>` : ""}
+      ${canCancel(o) ? `<button class="linkbtn" id="odCancel" style="color:var(--danger);justify-self:center">Cancel order</button>` : ""}
+    </div>`);
+  $("#odAdd")?.addEventListener("click", () => { closeSheet(); addToOrder(o); });
+  $("#odShare")?.addEventListener("click", () => { closeSheet(); sharePool(o.site_id, o.kitchen_id); });
+  $("#odProb")?.addEventListener("click", () => { closeSheet(); openProblem(o.id); });
+  $("#odCancel")?.addEventListener("click", () => { closeSheet(); openCancel(o.id); });
 }
 function pastRow(o) {
   const k = menuOf(o.kitchen_id), cancelled = o.status === "cancelled";
@@ -5078,17 +5132,18 @@ async function refreshMine() {
 // Customers can cancel until the cut-off; after that the kitchen is cooking
 const canCancel = o => ["pending", "paid", "quote_requested", "quoted"].includes(o.status) && !["accepted", "ready", "picked_up", "arriving", "delivered"].includes(o.pool_status) && new Date() < at(o.order_date, S.settings.cutoff);
 // What the pool has saved on this order's delivery: shown as cashback, and as a reason for guests to create an account
-function savingLine(o) {
+function savingLine(o, compact) {
   const v = Number(o.saving) || 0; if (!v || o.status === "cancelled") return "";
   const closed = new Date() >= at(o.order_date, S.settings.cutoff);
+  if (compact && (o.has_account || !closed)) return "";   // the card keeps only "Keep my cashback"; the rest is in Details
   const n = (Number(o.qty) || 1) + (S.mine || []).filter(c => c.parent_id === o.id && c.status !== "cancelled").reduce((t, c) => t + c.qty, 0);
   const now = Math.max(0, (Number(o.max_fee) * (Number(o.qty) || 1) - v) / n);
   const fare = `Delivery: paid ${money(Number(o.max_fee) * (Number(o.qty) || 1))} (full trip) · your share <strong>${money(now)} a meal</strong>`;
-  if (o.cashback_posted) return `<p class="small" style="color:var(--ok)">${fare} · ${money(v)} added to your wallet</p>`;
+  if (o.cashback_posted) return `<p class="small dshare">${fare} · ${money(v)} added to your wallet</p>`;
   if (!o.has_account) return closed ? `<div class="note" style="display:grid;gap:8px"><span><strong>${money(v)} cashback is waiting for you.</strong> Create a free account on this phone to keep it in your wallet for your next lunch.</span><button class="btn" data-keepcb>Keep my cashback</button></div>`
-    : `<p class="small" style="color:var(--ok)">${fare} · ${money(v)} cashback if you create an account</p>`;
-  if (!closed) return `<p class="small" style="color:var(--ok)">${fare} · about ${money(v)} back to your wallet</p>`;
-  if (o.has_account) return `<p class="small" style="color:var(--ok)">${fare} · ${o.status === "pending" ? money(v) + " to your wallet once your payment is confirmed and lunch is received" : money(v) + " to your wallet once you've got your lunch"}</p>`;
+    : `<p class="small dshare">${fare} · ${money(v)} cashback if you create an account</p>`;
+  if (!closed) return `<p class="small dshare">${fare} · about ${money(v)} back to your wallet</p>`;
+  if (o.has_account) return `<p class="small dshare">${fare} · ${o.status === "pending" ? money(v) + " to your wallet once your payment is confirmed and lunch is received" : money(v) + " to your wallet once you've got your lunch"}</p>`;
   return `<div class="note" style="display:grid;gap:8px"><span><strong>${money(v)} cashback is waiting for you.</strong> Create a free account on this phone to keep it in your wallet for your next lunch.</span><button class="btn" data-keepcb>Create an account and keep ${money(v)}</button></div>`;
 }
 function openCancel(id) {
