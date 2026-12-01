@@ -1,0 +1,44 @@
+\pset tuples_only on
+begin;
+create function t_fails(q text) returns text language plpgsql as $f$ begin execute q; return 'NO ERROR'; exception when others then return sqlerrm; end $f$;
+grant execute on function t_fails(text) to public;
+update settings set cutoff = '23:59', accept_timeout_min = 20 where id = 1;
+select id as s1 from sites where name like 'Pent%' \gset
+select k.id as k1, k.token as tk from kitchens k where k.active and not k.added_by_customer and k.lat is not null and k.delivery_mode <> 'runner' order by name limit 1 \gset
+select kitchen_accept_terms(:'tk');
+update kitchens set auto_days = '{1,2,3,4,5,6,7}' where id = :'k1';
+update menu_items set active = false where kitchen_id = :'k1';
+insert into menu_items (kitchen_id, name, price, addons, active) values (:'k1', 'Waakye', 30, '[{"name":"Fish","price":10},{"name":"Egg","price":5},{"name":"Wele","price":8}]', true) returning id as iw \gset
+insert into menu_items (kitchen_id, name, price, active) values (:'k1', 'Jollof', 25, true) returning id as ij \gset
+insert into menu_items (kitchen_id, name, price, active) values (:'k1', 'Banku', 45, true) returning id as ib \gset
+insert into admins (email, role) values ('boss@x.com', 'super'), ('help@x.com', 'coordinator') on conflict (email) do update set role = excluded.role;
+-- A: sold out today blocks new orders
+set role anon; select kitchen_sold_out(:'tk', :'ij', '', true); reset role;
+set request.jwt.claims = '{"sub":"c5c5c5c5-0000-0000-0000-000000005701","email":"a@x.com"}'; set role authenticated;
+select 'E1 sold-out dish refused:', t_fails(format('select place_order(%L, %L, 1, %L, %L, %L, null, null, null, false, null)', :'s1', :'ij', 'Ama', '0240005701', 'MP57000001'));
+reset role;
+set role anon; select kitchen_sold_out(:'tk', :'iw', 'Wele', true); reset role;
+set request.jwt.claims = '{"sub":"c5c5c5c5-0000-0000-0000-000000005701","email":"a@x.com"}'; set role authenticated;
+select 'E2 sold-out extra refused:', t_fails(format('select place_order(%L, %L, 1, %L, %L, %L, %L::text[], null, null, false, null)', :'s1', :'iw', 'Ama', '0240005701', 'MP57000002', '{Wele}'));
+reset role;
+set role anon; select kitchen_sold_out(:'tk', :'ij', '', false); reset role;
+-- B: three paid orders (two with Fish), orders closed
+set request.jwt.claims = '{"sub":"c5c5c5c5-0000-0000-0000-000000005701","email":"a@x.com"}'; set role authenticated;
+select (place_order(:'s1', :'iw', 2, 'Ama', '0240005701', 'MP57000003', '{Fish}', null, null, false, null) ->> 'id') as o1 \gset
+reset role;
+set request.jwt.claims = '{"sub":"c5c5c5c5-0000-0000-0000-000000005702","email":"b@x.com"}'; set role authenticated;
+select (place_order(:'s1', :'iw', 1, 'Kofi', '0240005702', 'MP57000004', '{Fish,Egg}', null, null, false, null) ->> 'id') as o2 \gset
+reset role;
+set request.jwt.claims = '';
+select (place_order(:'s1', :'iw', 1, 'Guest', '0240005703', 'MP57000005', '{}', null, null, false, null) ->> 'id') as o3 \gset
+update orders set status = 'paid' where id in (:'o1', :'o2', :'o3');
+update pools set status = 'accepted' where id = (select pool_id from orders where id = :'o1');
+-- update 58: dues take off what she didn't have
+update pools set status = 'delivered' where id = (select pool_id from orders where id = :'o1');
+update orders set received_at = now() where id in (:'o1', :'o2', :'o3');
+set request.jwt.claims = '{"sub":"b0b0b0b0-0000-0000-0000-000000000001","email":"boss@x.com"}'; set role authenticated;
+select (x ->> 'due')::numeric as due0 from json_array_elements(admin_dues(current_order_date(), current_order_date()) -> 'sellers') x where x ->> 'id' = :'k1' \gset
+select admin_shortage(:'o1', 'Fish', 20, 'already');
+select 'D1 due drops by 20, short shows 20', (select (x ->> 'due')::numeric = :due0 - 20 and (x ->> 'short')::numeric = 20 from json_array_elements(admin_dues(current_order_date(), current_order_date()) -> 'sellers') x where x ->> 'id' = :'k1') as ok;
+reset role;
+rollback;

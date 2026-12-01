@@ -374,12 +374,12 @@ s.was { color: var(--muted); font-weight: 500; text-decoration-thickness: 1.5px;
 .swfg { position: relative; background: var(--surface); transition: transform .24s cubic-bezier(.25,.8,.25,1); }
 .swrow.swiping .swfg { transition: none; }
 .swrow.gone { height: 0 !important; opacity: 0; }
-.paysplit { display: grid; gap: 6px; text-align: left; }
-.paysplit .psrow { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
-.paysplit .psrow:first-of-type { border-top: 0; padding-top: 2px; }
-.paysplit .psrow span { font-size: 14px; font-weight: 600; color: var(--ink); }
-.paysplit .psrow small { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); }
-.paysplit .psrow b { font-size: 17px; }
+.paysplit, .owedv { display: grid; gap: 6px; text-align: left; }
+.paysplit .psrow, .owedv .psrow { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
+.paysplit .psrow:first-of-type, .owedv .psrow:first-of-type { border-top: 0; padding-top: 2px; }
+.paysplit .psrow span, .owedv .psrow span { font-size: 14px; font-weight: 600; color: var(--ink); }
+.paysplit .psrow small, .owedv .psrow small { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.paysplit .psrow b, .owedv .psrow b { font-size: 17px; }
 /* Income statement */
 table.pnl { width: 100%; border-collapse: collapse; }
 table.pnl th, table.pnl td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--line); }
@@ -2163,7 +2163,9 @@ function makeDemoApi() {
       const paidTo = (t, id) => payouts.filter(x => x.payee_type === t && (x.kitchen_id === id || x.rider_id === id)).reduce((a, x) => a + x.amount, 0);
       const sellers = kitchens.map(k => { const ps = pools.filter(p => p.kitchen_id === k.id && p.status === "delivered");
         const food = ps.reduce((t, p) => t + orders.filter(o => o.pool_id === p.id && ["paid", "collected"].includes(o.status) && (o.received_at || o.cashback_posted)).reduce((a, o) => a + (Number(o.quote_price ?? o.unit_price) + Number(o.addons_total || 0)) * o.qty, 0), 0);
-        const fee = ps.reduce((t, p) => t + poolFee(p), 0), paid = paidTo("seller", k.id); return { id: k.id, name: k.name, whatsapp: k.whatsapp, food, fee, paid, due: Math.round((food - fee - paid) * 100) / 100 }; }).filter(x => x.food || x.due);
+        const fee = ps.reduce((t, p) => t + poolFee(p), 0), paid = paidTo("seller", k.id);
+        const short = shortages.filter(x => x.kitchen_id === k.id && x.deduction > 0 && ps.some(p => p.id === (orders.find(o => o.id === x.order_id) || {}).pool_id)).reduce((t, x) => t + x.deduction, 0);
+        return { id: k.id, name: k.name, whatsapp: k.whatsapp, food, fee, short, paid, due: Math.round((food - fee - short - paid) * 100) / 100 }; }).filter(x => x.food || x.due);
       const rs = riders.map(r => { const trips = pools.filter(p => p.rider_id === r.id && p.status === "delivered").reduce((t, p) => t + Number(p.trip_cost || 0), 0), paid = paidTo("rider", r.id);
         return { id: r.id, name: r.name, phone: r.phone, trips, paid, due: Math.round((trips - paid) * 100) / 100 }; }).filter(x => x.trips || x.due);
       return { sellers, riders: rs };
@@ -6367,7 +6369,9 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
       const momo = received - wal - pstk;
       const psFrom = s.paystack_fee_from, weBear = o => !psFrom || String(o.order_date) < psFrom;   // from Settings › Payments the customer pays it
       const psFee = paidOrders.filter(o => viaOf(o) === "paystack" && weBear(o)).reduce((t, o) => t + orderTotal(o) - Number(o.wallet_used || 0), 0) * 0.0195;   // Paystack keeps 1.95% (Ghana)
-      return { received: r2(received), wallet: r2(wal), paystack: r2(pstk), psFee: r2(psFee), momo: r2(Math.max(0, momo)), food: r2(foodP), vfee: r2(vfee), vendors: r2(foodP - vfee), delivery: r2(delivery), tripEst, cashback: r2(cb), service: r2(service), dmargin: r2(dmargin), profit: r2(service + vfee + dmargin - psFee) };
+      const perV = {}; pools.forEach(p => { const os = byPool(p.id), n = os.reduce((a, o) => a + o.qty, 0), fd = os.reduce((a, o) => a + food0(o), 0); if (!fd) return;
+        const x = perV[p.kitchen_id] || (perV[p.kitchen_id] = { food: 0, fee: 0 }); x.food += fd; x.fee += n ? Number(p.fee_rate || 0) * fd * Math.max(0, n - Number(p.fee_free ?? 5)) / n : 0; });
+      return { perV, received: r2(received), wallet: r2(wal), paystack: r2(pstk), psFee: r2(psFee), momo: r2(Math.max(0, momo)), food: r2(foodP), vfee: r2(vfee), vendors: r2(foodP - vfee), delivery: r2(delivery), tripEst, cashback: r2(cb), service: r2(service), dmargin: r2(dmargin), profit: r2(service + vfee + dmargin - psFee) };
     })();
     const tile = (label, val, go, cls, sub) => `<button class="dtile ${cls || ""}" ${go ? `data-go="${go}"` : "disabled"}><b class="num">${val}</b><span>${esc(label)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</button>`;
     body.innerHTML = `
@@ -6387,7 +6391,8 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
             <div class="psrow"><span>Mobile money transfers</span><b class="num">${money(mny.momo)}</b></div>
             ${mny.paystack > 0 || ["team", "paystack"].includes(s.pay_mode) ? `<div class="psrow"><span>Paystack <small>paid out next working day</small></span><b class="num">${money(mny.paystack)}</b></div>` : ""}
             <div class="psrow"><span>Wallet <small>credit customers already had</small></span><b class="num">${money(mny.wallet)}</b></div></div>
-          ${tile("Owed to vendors", money(mny.vendors), "today:owed", "", "Food " + money(mny.food) + (mny.vfee > 0 ? " less " + money(mny.vfee) + " ChopPool fee" : ""))}
+          <button class="dtile wide owedv" data-go="today:owed" id="dashOwedV"><span>Owed to vendors · <b class="num">${money(mny.vendors)}</b></span>
+            ${Object.entries(mny.perV).sort((a, b) => b[1].food - a[1].food).map(([id, x]) => `<div class="psrow" data-vrow="${esc(id)}"><span>${esc((A.kitchens.find(k => k.id === id) || {}).public_name || "Vendor")} <small>food ${money(x.food)}${x.fee >= 0.01 ? " · fee −" + money(x.fee) : ""}<em data-vshort style="font-style:normal"></em></small></span><b class="num" data-vamt="${Math.round((x.food - x.fee) * 100) / 100}">${money(x.food - x.fee)}</b></div>`).join("") || `<small>No paid orders yet</small>`}</button>
           ${tile("Owed to delivery", money(mny.delivery), "today:pools", "", mny.tripEst ? "Includes estimated trips not booked yet" : "Trip costs of today's pools")}
           ${tile("Cashback to customers", money(mny.cashback), "today:wallets", "", cashback == null ? "Estimate until " + fmtTime(s.cutoff) : "Delivery shares paid back")}
           ${tile(cashback == null ? "Your profit so far" : "Your profit", money(mny.profit), "", mny.profit < 0 ? "bad" : "", "Service fees " + money(mny.service) + " + vendor fee " + money(mny.vfee) + (Math.abs(mny.dmargin) >= 0.01 ? (mny.dmargin >= 0 ? " + " : " − ") + "delivery " + money(Math.abs(mny.dmargin)) : "") + (mny.psFee >= 0.01 ? " − Paystack fees " + money(mny.psFee) : ""))}
@@ -6395,6 +6400,10 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
           ${tile("Wallet balances owed", money(owed), "today:wallets", "", "Money customers hold with ChopPool")}
           <button class="dtile" data-go="team:accounts" id="dashAccts"><b class="num">…</b><span>Customer accounts</span></button>
         </div></section>` : ""}`;
+    if (isSuper && api.moneyShortages && Object.keys(mny.perV).length) api.moneyShortages(d, d).then(X => { const box = $("#dashOwedV"); if (!box) return; let tot = 0;
+      box.querySelectorAll("[data-vrow]").forEach(r => { const v = (X.vendors || []).find(z => z.id === r.dataset.vrow), ded = v ? Number(v.deducted || 0) : 0, b = r.querySelector("[data-vamt]"), amt = Number(b.dataset.vamt) - ded; tot += amt;
+        if (ded) { r.querySelector("[data-vshort]").textContent = " · didn't have −" + money(ded); b.textContent = money(amt); } });
+      const h = box.querySelector("span > b"); if (h) h.textContent = money(tot); }).catch(() => {});
     if (isSuper) api.accountStats().then(st => { const el = $("#dashAccts"); if (el) el.innerHTML = `<b class="num">${st.accounts}</b><span>Customer accounts</span><small>${st.active} active in the last 30 days</small>`; }).catch(e => { const el = $("#dashAccts"); if (el) el.innerHTML = `<span>Customer accounts</span><small>${esc(cleanErr(e))}</small>`; });
   }
 
@@ -6521,7 +6530,7 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
         const sellers = [...(du.sellers || [])]; Object.keys(soon).forEach(id => { if (!sellers.some(x => x.id === id)) { const k = A.kitchens.find(k => k.id === id) || {}; sellers.push({ id, name: k.name || k.public_name || "Vendor", food: 0, fee: 0, due: 0, paid: 0 }); } });
         const soonLine = x => { const z = soon[x.id]; return z ? `<p class="small" style="color:var(--hint)"><strong>${money(z.food)} more</strong> once customers confirm ${dayLabel(d) === "today" ? "today's" : fmtDate(d) + "'s"} delivery${z.by ? (z.by > new Date() ? " (by " + fmtTime(z.by.toISOString().slice(11, 16)) + ")" : " (any minute now)") : ""} · less the ChopPool fee</p>` : ""; };
         const row = (t, x) => `<div class="card stack" style="gap:6px"><div class="top"><strong>${esc(x.name)}</strong><b class="num">${money(x.due)}</b></div>
-          <p class="small muted">${t === "seller" ? "Food " + money(x.food) + " · fee " + money(x.fee) + " (this week)" : "Trips " + money(x.trips) + " (this week)"} · paid so far ${money(x.paid)}</p>${t === "seller" ? soonLine(x) : ""}
+          <p class="small muted">${t === "seller" ? "Food " + money(x.food) + " · fee " + money(x.fee) + (Number(x.short) > 0 ? " · didn't have −" + money(x.short) : "") + " (this week)" : "Trips " + money(x.trips) + " (this week)"} · paid so far ${money(x.paid)}</p>${t === "seller" ? soonLine(x) : ""}
           ${isOwner && Number(x.due) > 0 ? `<form class="inline" data-form="payout" data-type="${t}" data-id="${esc(x.id)}" style="grid-template-columns:.7fr 1.2fr auto"><div><label>Amount</label><input name="amount" inputmode="decimal" value="${Number(x.due).toFixed(2)}"></div><div><label>Mobile money reference</label><input name="ref" autocomplete="off"></div><button class="btn">Record payout</button></form>` : ""}</div>`;
         el.innerHTML = `<h3>Sellers</h3>${sellers.map(x => row("seller", x)).join("") || `<p class="small muted">Nothing owed to sellers yet.</p>`}
           <h3>Riders</h3>${(du.riders || []).map(x => row("rider", x)).join("") || `<p class="small muted">Nothing owed to riders yet. Trip costs are added as pools are delivered.</p>`}

@@ -2,6 +2,12 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 1 Dec 2026 · Owed to each vendor on the dashboard (update 58)
+- Dashboard (owner): "Owed to vendors" now lists each vendor for the day: food, ChopPool fee, what she didn't have, and what she's owed. The total adds up the vendors.
+- Money owed: each seller's amount due now takes off items she didn't have (update 57), and the line shows "didn't have −GHS x".
+- Database: admin_dues returns `short` and subtracts deductions from `due`.
+- Undo: revert the commit; re-run update 57's admin_dues from schema history if needed.
+
 ## 1 Dec 2026 · Sold out today, and items a vendor didn't have (update 57)
 - Vendor page: "Sold out" card while cooking. Tap a dish or a paid extra to mark it sold out for the day (undo any time). Customers can't order it; on menus it shows "Sold out today", sold-out extras are hidden.
 - If paid orders already have it (any time, including after cut-off from "Out of something? Tell customers" on the packing list), the vendor confirms and each customer gets a push alert, a bell notice and a banner on the order card: swap for an extra/dish at the same price or less (difference refunded), or money back. A whole dish with no swap cancels that meal with a full refund. No answer in 15 minutes = money back automatically.
