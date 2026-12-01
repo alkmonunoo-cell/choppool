@@ -131,6 +131,19 @@ async function poolEvents(poolId: string, opened = false, actor: any = null) {
   const poolSize = Math.max(5, Math.min(Number(k.pool_size || s.max_meals), Number(s.pool_ceiling || 15)));   // the vendor's pool size (update 28)
   if (p.status === "collecting" && meals === poolSize - 1 && await once("seat1:" + p.id))
     await send(await cust(true), "1 seat left", "Your pool at " + site.name + " is almost full. Delivery is at its lowest.", url, "pool-" + p.id, "almost");
+  // ChopFam (update 61): as the pool grows (3, 5, 8, 12, 16, 20 people), tell those already in it that new ChopPoolers joined.
+  // Skipped when the pool is nearly full ("1 seat left" says it then). Newcomers aren't told about themselves.
+  if (p.status === "collecting" && actor && meals < poolSize - 1) {
+    const firstAt = new Map<string, string>();
+    for (const o of live) { const id = String(o.user_id || o.phone); if (!firstAt.has(id) || o.created_at < firstAt.get(id)!) firstAt.set(id, o.created_at); }
+    const people = [...firstAt.entries()].sort((a, b) => a[1] < b[1] ? -1 : 1).map((x) => x[0]), MS = [3, 5, 8, 12, 16, 20], i = MS.indexOf(people.length);
+    if (i >= 0 && await once("joined:" + p.id + ":" + people.length)) {
+      const n = people.length - (i ? MS[i - 1] : 1), newbies = new Set(people.slice(-n));
+      await send(await customerSubs(live.filter((o: any) => !newbies.has(String(o.user_id || o.phone)))),
+        n + " ChopPooler" + (n === 1 ? "" : "s") + " just joined your " + k.public_name + " pool",
+        people.length + " ChopPoolers in it now, so delivery is getting cheaper. Share it to bring it down more.", url, "pool-" + p.id, "joined");
+    }
+  }
   if (p.status === "arriving" && await once("arriving:" + p.id))
     await send(await cust(), "Lunch is about 5 minutes away", site.handoff === "host" ? "It's coming to " + site.drop_point + "." : "Meet the rider at " + site.drop_point + " with your code.", url, "pool-" + p.id, "arriving");
   if (p.status === "delivered" && await once("delivered:" + p.id))

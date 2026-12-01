@@ -113,6 +113,12 @@ p { margin: 0; }
 .place { display: grid; gap: 0; background: none; border: none; padding: 0; text-align: left; color: var(--ink); min-width: 0; flex: 1; cursor: pointer; }
 .place .eyebrow { display: flex; gap: 4px; align-items: center; }
 .place strong { font-family: var(--font-display); font-size: 19px; font-weight: 700; display: flex; align-items: center; gap: 2px; min-width: 0; }
+#famEyebrow.fam { text-transform: none; letter-spacing: 0; }
+.famwin { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border-radius: 16px; background: var(--accent-soft); color: var(--ink); animation: famIn .28s ease-out both; transition: opacity .2s, transform .2s; }
+.famwin.out { opacity: 0; transform: translateY(-6px); } .famwin-ic { font-size: 22px; line-height: 1; } .famwin > span:nth-child(2) { flex: 1; min-width: 0; }
+.famwin b { display: block; font-size: 14.5px; } .famwin small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+@keyframes famIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .famwin { animation: none; transition: none; } }
 .place strong #placeName { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .place strong svg { flex: none; }
 .iconbtn { background: var(--surface); border: none; box-shadow: var(--shadow); color: var(--ink); width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; padding: 0; flex: none; position: relative; }
@@ -1935,6 +1941,9 @@ function makeDemoApi() {
     async uploadFeedbackPhoto(batch, n, blob) { return await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); }); },
     async notifications(ids) { return []; },
     async menuKey() { return { until: settings.menu_key_until || null, last: null }; },
+    async famStats(site) { const d0 = addDays(orderDate(settings), -30);
+      return { members: new Set(orders.filter(o => o.site_id === site && o.order_date >= d0 && ["paid", "collected"].includes(o.status)).map(o => o.user_id || o.phone)).size + (site === "s1" ? 31 : 0),
+        saved: me ? Math.round(ledger.filter(x => x.user_id === me.id && /^Delivery cashback/.test(x.reason)).reduce((t, x) => t + Number(x.amount), 0) * 100) / 100 : null }; },
     async menuKeyCheck() { return { ok: true }; },
     async scanMenu(image, token) { await new Promise(r => setTimeout(r, 900));
       return { dishes: [{ name: "Waakye", price: 30, extras: [{ name: "Egg", price: 5 }, { name: "Fish", price: 10 }, { name: "Wele", price: 8 }] }, { name: "Jollof (small)", price: 25, extras: [{ name: "Chicken", price: 15 }] },
@@ -2361,6 +2370,7 @@ function makeSupabaseApi() {
     vendorRemind: id => rpc("vendor_remind", { p_kitchen: id }),
     scanMenu: (image, token) => msgFn({ image, token: token || undefined }, "menuscan"),   // update 59: read a menu photo
     async menuKey() { const r = await sb.rpc("admin_menu_key"); return r.error ? null : r.data; },   // update 60
+    async famStats(site) { const r = await sb.rpc("fam_stats", { p_site: site }); return r.error ? null : r.data; },   // update 61
     menuKeyCheck: () => msgFn({ check: true }, "menuscan"),
     // Update 57: sold out today, and items the vendor didn't have
     async soldOutList(d) { const r = await sb.from("sold_out").select("item_id,addon").eq("order_date", d); return r.error ? [] : r.data || []; },
@@ -3037,8 +3047,9 @@ function openAccount(reason, startMode, page) {
   const head = (t, sub) => page ? `<div><h1 style="margin:0">${esc(t)}</h1><p class="muted" style="margin:6px 0 0">${esc(sub)}</p></div>` : sheetHead(t, sub);
   const finish = async () => {
     local.set("cp_had_account", true); await afterSignIn();
-    if (page) { await route(); if (S.noSite && !$("#ttPage")) setTimeout(() => openSitePicker(), 250); toast("Welcome to ChopPool"); }
-    else { closeSheet(); toast("You're signed in. Cashback from your orders now goes to your wallet."); }
+    const first = String((S.user && S.user.name) || "").trim().split(/\s+/)[0], hi = mode === "signup" ? "Welcome to the ChopFam" + (first ? ", " + first : "") + " 👋" : "";
+    if (page) { await route(); if (S.noSite && !$("#ttPage")) setTimeout(() => openSitePicker(), 250); toast(hi || "Welcome back to ChopPool"); }
+    else { closeSheet(); toast(hi ? hi + " Cashback from your orders now goes to your wallet." : "You're signed in. Cashback from your orders now goes to your wallet."); }
   };
   const draw = () => put(`
     ${head(mode === "signup" ? "Create your account" : "Welcome back", mode === "signup" ? "Order with your building and get your delivery savings back in your wallet." : "Sign in to see your wallet and orders.")}
@@ -3272,7 +3283,7 @@ async function viewOrder() {
   $("#view").innerHTML = `
     <div class="topzone" id="topzone">
     <header class="appbar">
-      <button class="place" id="placeBtn" aria-label="Change building"><span class="eyebrow">${ICON.pin} Delivering to</span><strong><span id="placeName"></span>${ICON.chev}</strong></button>
+      <button class="place" id="placeBtn" aria-label="Change building"><span class="eyebrow">${ICON.pin} <span id="famEyebrow">Delivering to</span></span><strong><span id="placeName"></span>${ICON.chev}</strong></button>
       <h1 class="apptitle hidden" id="appTitle"></h1>
       <button class="iconbtn" id="theme" aria-label="Switch light or dark">${ICON[themeNow() === "dark" ? "light" : "dark"]}</button>
       <button class="iconbtn" id="bell" aria-label="Notifications" aria-pressed="${local.get("cp_alerts") ? "true" : "false"}">${ICON.bell}<span class="bdot hidden" id="bellDot"></span></button>
@@ -3689,7 +3700,31 @@ function openRequestSite(here, opt = {}) {
 function renderWhen() {
   const site = siteOf(S.siteId);
   if ($("#placeName")) $("#placeName").textContent = S.noSite ? "Choose your building" : site.name || "Choose your building";
-  renderHero();
+  renderFam(); renderHero();
+}
+/* ---------- ChopFam (update 61): a building's ChopPoolers, and a ChopPooler's savings ----------
+   One small call, cached on the phone for 30 minutes per building, so Home never waits for it. */
+const FAM_MS = [20, 50, 100, 200, 500, 1000];
+function renderFam() {
+  const el = $("#famEyebrow"); if (!el) return;
+  const f = local.get("cp_fam"), n = f && f.site === S.siteId && !S.noSite ? Number(f.members) || 0 : 0;
+  el.textContent = n >= 5 ? "ChopFam · " + n + " ChopPoolers" : "Delivering to"; el.classList.toggle("fam", n >= 5);
+  famMilestone(f && Number(f.saved));
+}
+function famMilestone(saved) {
+  if (!S.user || !(saved > 0) || !$("#hero")) return;
+  const m = FAM_MS.filter(x => saved >= x).pop(), done = Number(local.get("cp_fam_ms_" + S.user.id) || 0);
+  if (!m || m <= done) return;
+  if ($("#famWin")) return;
+  $("#hero").insertAdjacentHTML("beforebegin", `<div class="famwin" id="famWin" role="status"><span class="famwin-ic" aria-hidden="true">🎉</span><span><b>You've saved ${money(saved)} as a ChopPooler</b><small>Delivery cashback from sharing with your ChopFam.</small></span><button class="iconbtn sm" data-famok aria-label="Close">${ICON.close}</button></div>`);
+  $("#famWin [data-famok]").addEventListener("click", () => { local.set("cp_fam_ms_" + S.user.id, m); const w = $("#famWin"); w.classList.add("out"); setTimeout(() => w.remove(), 220); });
+}
+async function refreshFam(force) {
+  if (!api.famStats || S.noSite || !S.siteId) return;
+  const f = local.get("cp_fam");
+  if (!force && f && f.site === S.siteId && f.uid === (S.user ? S.user.id : null) && Date.now() - f.at < 30 * 6e4) return;
+  const r = await api.famStats(S.siteId).catch(() => null); if (!r) return;
+  local.set("cp_fam", { site: S.siteId, uid: S.user ? S.user.id : null, members: r.members, saved: r.saved, at: Date.now() }); renderFam();
 }
 // Home card delivery figure: the cheapest per-meal price in a live pool here (what you'd pay to join now),
 // or, with no live pool, the nearest vendor's full trip estimate (no per-meal cap: it is shared as people join).
@@ -3853,6 +3888,7 @@ async function refreshBoard() {
   if (!S.bootSaved || Math.random() < 0.2) { S.bootSaved = true; saveBoot(); }
   if ($("#pools")) { renderPools(); renderHero(); }
   announceActivity();
+  if (window.requestIdleCallback) requestIdleCallback(() => refreshFam()); else setTimeout(() => refreshFam(), 600);
 }
 const activeHere = k => S.board.pools.some(p => p.site_id === S.siteId && p.kitchen_id === k.id && ["collecting", "waiting"].includes(p.status) && p.meals > 0);
 const NEAR_KITCHEN_M = 10000;
@@ -4810,7 +4846,7 @@ const activityList = () => [...(S.walletEntries || []), ...(S.payments || []).fl
     ...(Number(p.refunded) > 0 ? [{ at: p.refunded_at || p.at, amount: Number(p.refunded), reason: "Refund to mobile money · code " + p.code, momo: true }] : [])])]
   .sort((a, b) => String(a.at || "") < String(b.at || "") ? 1 : -1);
 const txRow = e => `<div class="grow"><span class="gic">${e.momo ? ICON.phone : ICON.wallet}</span><span class="gtx">${esc(e.reason)}<small>${esc(e.at ? fmtDate(String(e.at).slice(0, 10)) : "")}</small></span><span class="amt num${e.amount > 0 ? " pos" : ""}">${e.amount < 0 ? "−" : "+"}${money(Math.abs(e.amount))}</span></div>`;
-const MUTE_TYPES = [["Your orders", [["confirm", "The vendor confirms or cancels your pool"], ["priced", "Your custom order is priced"], ["arriving", "Lunch is about 5 minutes away or here"], ["almost", "Your pool is almost full"], ["cashback", "Cashback and refunds"], ["solo", "You're alone in a pool before orders close"]]],
+const MUTE_TYPES = [["Your orders", [["confirm", "The vendor confirms or cancels your pool"], ["priced", "Your custom order is priced"], ["arriving", "Lunch is about 5 minutes away or here"], ["almost", "Your pool is almost full"], ["joined", "More ChopPoolers join your pool"], ["cashback", "Cashback and refunds"], ["solo", "You're alone in a pool before orders close"]]],
   ["Your building", [["building", "Someone orders at your building"]]],
   ["Reminders", [["reminder", "Daily lunch reminder before orders close"]]]];
 const muted = () => new Set(local.get("cp_mute") || []);

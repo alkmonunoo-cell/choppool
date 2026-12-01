@@ -2,6 +2,16 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 1 Dec 2026 · ChopPoolers and the ChopFam (update 61)
+- Sign-up: "Welcome to the ChopFam, {first name} 👋". Sign-up email heading: "Welcome to the ChopFam" (ChopPool-emails.md; paste into Supabase › Auth › Email templates).
+- Home header: "ChopFam · {n} ChopPoolers" above the building name once 5+ people ordered there in the last 30 days (else "Delivering to").
+- Pool alerts: as a pool grows (3, 5, 8, 12, 16, 20 people), those already in it get "2 ChopPoolers just joined your {vendor} pool". Not sent when "1 seat left" applies; newcomers aren't told about themselves. Can be muted ("More ChopPoolers join your pool").
+- Savings milestone: a one-time card on Home at GHS 20, 50, 100, 200, 500, 1000 of delivery cashback: "You've saved GHS x as a ChopPooler".
+- Never used in payments, refunds, errors or support wording.
+- Speed: one small call (fam_stats), run when the phone is idle and cached for 30 minutes per building; nothing waits for it, no layout shift.
+- Database: fam_stats(site), index orders(site_id, order_date). notify function: joined alert.
+- Undo: revert the commit; the function can stay.
+
 ## 1 Dec 2026 · Vendor WhatsApp: heads-up when she's already cooking
 - A vendor who is already cooking that day (always on, or confirmed for the date) now gets the new template `vendor_pool_open`: "a new pool opened, nothing to confirm, orders close at …". Vendors who still need to confirm keep `vendor_new_pool` (its 4th value is now just the confirm-by time).
 - notify function only. Needs the vendor_pool_open template approved in Meta.
