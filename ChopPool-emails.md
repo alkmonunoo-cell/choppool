@@ -48,7 +48,7 @@ New accounts are only created once this code is typed into the app. Also check *
 ```html
 <div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1F1A17">
   <p style="font-size:20px;font-weight:bold;color:#D9480F;margin:0 0 16px">ChopPool</p>
-  <h1 style="font-size:22px;margin:0 0 12px">Excited to have you as part of the ChopFam</h1>
+  <h1 style="font-size:22px;margin:0 0 12px">Welcome to ChopPool</h1>
   <p style="font-size:16px;line-height:1.5;margin:0 0 20px">Enter this code in the app to finish creating your account:</p>
   <p style="font-size:34px;font-weight:bold;letter-spacing:8px;margin:0 0 20px;color:#1F1A17">{{ .Token }}</p>
   <p style="font-size:14px;line-height:1.5;color:#6B625C;margin:0 0 8px">The code expires in 1 hour. Never share it with anyone, including people who say they are from ChopPool.</p>
