@@ -2,6 +2,16 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 1 Dec 2026 · Sold out today, and items a vendor didn't have (update 57)
+- Vendor page: "Sold out" card while cooking. Tap a dish or a paid extra to mark it sold out for the day (undo any time). Customers can't order it; on menus it shows "Sold out today", sold-out extras are hidden.
+- If paid orders already have it (any time, including after cut-off from "Out of something? Tell customers" on the packing list), the vendor confirms and each customer gets a push alert, a bell notice and a banner on the order card: swap for an extra/dish at the same price or less (difference refunded), or money back. A whole dish with no swap cancels that meal with a full refund. No answer in 15 minutes = money back automatically.
+- Packing list shows each answer: waiting (minutes left), "Pack X instead of Y", "Don't pack X (refunded)". The Make card counts what she actually makes.
+- Refunds go to the wallet (account holders) or Refunds due (guests). What a customer didn't get comes off the vendor's earnings, not ChopPool's profit.
+- Team: Refunds & problems → "Vendor didn't have it" (order code, item, amount; wallet now [owner], mobile money, or "was already credited"). "Already credited" puts that amount back into profit.
+- Money report: new columns "Vendor didn't have" (off Owed to vendors and the vendor's Earned) and "Recovered from vendors" (added to profit); the income statement shows "Recovered from vendors" under direct costs.
+- Database: tables sold_out, order_shortages; functions kitchen_sold_out, kitchen_out_of, kitchen_shortages, my_shortages, shortage_answer, shortage_expire, admin_shortage, admin_money_shortages; a trigger refuses sold-out orders. notify function: shortage push + auto money back on each tick.
+- Undo: revert the commit; the tables can stay (nothing else reads them). To stop blocking orders: `drop trigger orders_sold_out_check on orders;`
+
 ## 1 Dec 2026 · Past orders by date, tap for details (app only)
 - Past orders are grouped by day ("Today · Tue 1 Dec", "Yesterday · …", then the date). Each row: vendor, dishes, amount (or Cancelled/Refunded), stars if rated; today's cancellations also say why.
 - Tap a past order: the bill (or what happened if cancelled), Rate this lunch / your rating, Order again, Keep my cashback (guests), Report a problem (same day only).

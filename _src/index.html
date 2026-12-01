@@ -1067,6 +1067,13 @@ body:not(.on-home) #bell, body:not(.on-home) #theme { display: none; }
 .traybar .tp { font-weight: 800; }
 .vbrow { display: flex; align-items: center; gap: 12px; } .vbrow .btn { flex: none; padding: 10px 16px; }
 .vitem[disabled] { opacity: .5; }
+.vitem.sold .soldtag, .dish.sold .price { color: var(--danger); font-weight: 700; } .dish.sold { opacity: .55; cursor: default; }
+.shopts { display: flex; flex-wrap: wrap; gap: 8px; } .shbtn { display: grid; gap: 0; text-align: left; padding: 8px 14px; line-height: 1.25; } .shban .shback { justify-self: start; } .shban .linkbtn.shback { color: var(--muted); font-weight: 700; }
+.shdone { margin: 0; }
+.sorow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); } .sorow:last-child { border-bottom: none; }
+.sorow.x { padding-left: 16px; } .sorow .sotx { min-width: 0; } .sorow .sotx > * { display: block; } .sorow.on .sotx { color: var(--muted); text-decoration: line-through; }
+.sorow button { padding: 6px 12px; flex: none; } .sorow.on button { background: var(--danger); color: #fff; border-color: transparent; }
+.pkshort { display: block; font-size: 12.5px; font-weight: 700; margin-top: 2px; } .pkshort.w { color: var(--warn-ink, var(--accent-2)); } .pkshort.bad { color: var(--danger); } .pkshort.ok { color: var(--ok); }
 .logo.net { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; font-size: 12px; flex: none; }
 .logo.net.gen { background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); }
 .pfrom { display: grid; gap: 6px; }
@@ -1338,6 +1345,14 @@ const addonText = list => (list || []).map(a => (Number(a.qty) > 1 ? a.qty + " �
 const moneyS = v => "GHS " + (Number(v) % 1 ? Number(v).toFixed(2) : String(Number(v)));
 const addonPriced = list => (list || []).map(a => { const n = Math.max(1, Number(a.qty) || 1); return (n > 1 ? n + " × " : "") + a.name + (Number(a.price) ? " · " + moneyS(Number(a.price) * n) : ""); }).join(", ");
 // Full order total: service fee is per meal on new orders (older orders kept a per-order fee)
+// Update 57: items a vendor didn't have come off her earnings; what the team had already credited a customer for is recovered
+function withShortages(R, X) {
+  const r2 = v => Math.round(v * 100) / 100, D = {}, V = {};
+  (X && X.days || []).forEach(d => { D[d.day] = d; }); (X && X.vendors || []).forEach(v => { V[v.id] = Number(v.deducted || 0); });
+  (R.days || []).forEach(d => { const x = D[d.day]; d.recovered = x ? Number(x.recovered || 0) : 0; d.deducted = x ? Number(x.deducted || 0) : 0; });
+  (R.vendors || []).forEach(v => { v.deducted = V[v.id] || 0; if (v.deducted) v.earned = r2(Number(v.earned) - v.deducted); });
+  return R;
+}
 const orderTotal = o => (Number(o.quote_price ?? o.unit_price) + Number(o.addons_total || 0)) * o.qty + Number(o.max_fee) * o.qty + Number(o.service_fee) * (o.fee_per_meal ? o.qty : 1);
 // Codes: one letter + 2 digits (K-27); typed in any case, with or without the dash. Old 4-digit codes still work.
 const CODE_LETTERS = "ACDEFGHJKLMNPQRTUVWXY";
@@ -1396,6 +1411,30 @@ function makeDemoApi() {
   const poolFee = p => { const os = orders.filter(o => o.pool_id === p.id && ["paid", "collected"].includes(o.status)), food = os.reduce((t, o) => t + (Number(o.quote_price ?? o.unit_price) + Number(o.addons_total || 0)) * o.qty, 0), n = os.reduce((t, o) => t + o.qty, 0);
     return n ? Math.round(Number(p.fee_rate || 0) * food * Math.max(0, n - Number(p.fee_free ?? 5)) / n * 100) / 100 : 0; };
   const discounts = [];   // vendor -> building % off (update 47)
+  const soldOut = [], shortages = [];   // update 57: sold out today, and items the vendor didn't have
+  const isSold = (item, addon, d) => soldOut.some(x => x.item_id === item && x.addon === (addon || "") && x.order_date === d);
+  const shPer = x => x.value / Math.max(1, (orders.find(o => o.id === x.order_id) || {}).qty || 1);
+  const shOptions = x => { const o = orders.find(y => y.id === x.order_id), per = shPer(x);
+    if (x.kind === "addon") { const m = items.find(i => i.id === o.item_id) || {};
+      return (m.addons || []).filter(a => a.name !== x.name && !a.off && !a.pending && !a.group && Number(a.price || 0) > 0 && Number(a.price || 0) <= per && !(o.addons || []).some(h => h.name === a.name) && !isSold(m.id, a.name, o.order_date))
+        .map(a => ({ name: a.name, price: Number(a.price || 0) })).sort((a, b) => b.price - a.price); }
+    return items.filter(i => i.kitchen_id === o.kitchen_id && i.name !== o.item_name && i.active !== false && Number(i.price) <= per && !isSold(i.id, "", o.order_date))
+      .map(i => ({ name: i.name, price: Number(i.price), id: i.id })).sort((a, b) => b.price - a.price); };
+  const shPay = (x, amt, why) => { const o = orders.find(y => y.id === x.order_id); if (!(amt > 0)) return null;
+    if (o.user_id) { ledger.push({ user_id: o.user_id, amount: Math.round(amt * 100) / 100, reason: "Refund: " + why + ", code " + o.code, order_id: o.id, created_at: nowIso() }); return "wallet"; }
+    o.refund_due = Number(o.refund_due || 0) + Math.round(amt * 100) / 100; o.refund_needed = true; return "momo"; };
+  const shApply = (x, swap) => { if (x.status !== "waiting") return { status: x.status };
+    const o = orders.find(y => y.id === x.order_id), k = kitchens.find(y => y.id === x.kitchen_id), per = shPer(x);
+    if (swap) { const opt = shOptions(x).find(a => a.name === swap); if (!opt) throw new Error("That swap isn't available any more. Pick another, or take your money back.");
+      const diff = Math.round(Math.max(0, per - opt.price) * o.qty * 100) / 100, to = shPay(x, diff, k.public_name + " swapped " + x.name + " for " + swap);
+      Object.assign(x, { status: "swapped", swap_to: swap, refund: diff, deduction: diff, credited: diff > 0 ? to : null, resolved_at: nowIso() }); return { status: "swapped", refund: diff, to }; }
+    if (x.kind === "dish") { const tot = orderTotal(o); o.status = "cancelled"; o.cancel_reason = k.public_name + " ran out of " + x.name + ". Money back";
+      let to = "momo"; if (o.user_id) { ledger.push({ user_id: o.user_id, amount: tot, reason: "Refund: " + k.public_name + " ran out of " + x.name + ", code " + o.code, order_id: o.id, created_at: nowIso() }); to = "wallet"; }
+      else { o.refund_due = Math.max(0, tot - o.wallet_used); o.refund_needed = o.refund_due > 0; }
+      Object.assign(x, { status: "refunded", refund: tot, deduction: 0, credited: "cancelled", resolved_at: nowIso() }); return { status: "refunded", refund: tot, to }; }
+    const to = shPay(x, x.value, k.public_name + " didn't have " + x.name);
+    Object.assign(x, { status: "refunded", refund: x.value, deduction: x.value, credited: to, resolved_at: nowIso() }); return { status: "refunded", refund: x.value, to }; };
+  const shExpire = () => shortages.filter(x => x.status === "waiting" && Date.parse(x.decide_by) < Date.now()).forEach(x => shApply(x, null));
   const costs = [];       // business costs for the income statement (update 52)
   const discPct = (kid, sid) => (discounts.find(d => d.kitchen_id === kid && d.site_id === sid) || {}).pct || 0;
   const cut = (v, p) => Math.round(Math.round(Number(v || 0) * 100) * (100 - p) / 100) / 100;
@@ -1514,6 +1553,8 @@ function makeDemoApi() {
     housekeeping();
     if (r.join) return addPlate(r);
     const m = items.find(i => i.id === r.item), k = kitchens.find(x => x.id === m.kitchen_id), si = sites.find(x => x.id === r.site), ps = kSize(k);
+    { const d0 = orderDate(settings); if (isSold(m.id, "", d0)) throw new Error("Sorry, " + m.name + " has sold out today.");
+      const a0 = (r.addons || []).find(a => isSold(m.id, a, d0)); if (a0) throw new Error("Sorry, " + a0 + " has sold out today. Pick something else."); }
     if (k.site_id && k.site_id !== si.id) throw new Error("That vendor only delivers to another drop point.");
     if (!(r.qty >= 1 && r.qty <= Math.min(5, ps))) throw new Error("Choose between 1 and " + Math.min(5, ps) + " meals.");
     const ph = String(r.phone || "").replace(/\D/g, "");
@@ -1884,6 +1925,38 @@ function makeDemoApi() {
     // Feedback: photos kept on this page as data links in the demo
     async uploadFeedbackPhoto(batch, n, blob) { return await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); }); },
     async notifications(ids) { return []; },
+    async soldOutList(d) { return soldOut.filter(x => x.order_date === d).map(x => ({ item_id: x.item_id, addon: x.addon })); },
+    async kitchenSoldOut(t, item, addon, on, d) { const k = byToken(kitchens, "token", t), m = items.find(i => i.id === item && i.kitchen_id === k.id); if (!m) throw new Error("Not on your menu.");
+      d = d || orderDate(settings); const i = soldOut.findIndex(x => x.item_id === item && x.addon === (addon || "") && x.order_date === d);
+      if (on && i < 0) soldOut.push({ kitchen_id: k.id, item_id: item, addon: addon || "", order_date: d }); if (!on && i >= 0) soldOut.splice(i, 1); return null; },
+    async kitchenOutOf(t, dish, addon, d) { const k = byToken(kitchens, "token", t); d = d || orderDate(settings); const ids = [];
+      orders.filter(o => o.kitchen_id === k.id && o.order_date === d && o.status === "paid" && o.item_name === dish && !["cancelled", "delivered", "picked_up", "arriving"].includes((pools.find(p => p.id === o.pool_id) || {}).status)
+        && (!addon || (o.addons || []).some(a => a.name === addon)) && !shortages.some(x => x.order_id === o.id && x.name === (addon || dish))).forEach(o => {
+        const a = addon && (o.addons || []).find(z => z.name === addon), v = addon ? Number(a.price || 0) * Math.max(1, a.qty || 1) * o.qty : (Number(o.quote_price ?? o.unit_price) + Number(o.addons_total || 0)) * o.qty;
+        shortages.push({ id: "x" + uid(), order_id: o.id, kitchen_id: k.id, order_date: d, kind: addon ? "addon" : "dish", name: addon || dish, value: Math.round(v * 100) / 100, status: "waiting", swap_to: null, refund: 0, deduction: 0, credited: null, by_team: false, decide_by: new Date(Date.now() + 15 * 6e4).toISOString(), created_at: nowIso() });
+        ids.push(o.id); });
+      items.filter(i => i.kitchen_id === k.id && i.name === dish).forEach(i => { if (!isSold(i.id, addon, d)) soldOut.push({ kitchen_id: k.id, item_id: i.id, addon: addon || "", order_date: d }); });
+      return { orders: ids.length, ids }; },
+    async kitchenShortages(t, d) { const k = byToken(kitchens, "token", t); d = d || orderDate(settings); shExpire();
+      return { sold_out: soldOut.filter(x => x.kitchen_id === k.id && x.order_date === d).map(x => ({ item_id: x.item_id, addon: x.addon })),
+        shortages: shortages.filter(x => x.kitchen_id === k.id && x.order_date === d).map(x => ({ order_id: x.order_id, kind: x.kind, name: x.name, status: x.status, swap_to: x.swap_to, decide_by: x.decide_by, credited: x.credited, deduction: x.deduction })) }; },
+    async myShortages(ids) { shExpire(); return shortages.filter(x => { const o = orders.find(y => y.id === x.order_id); return o && ((me && o.user_id === me.id) || (!o.user_id && (ids || []).includes(o.id))); })
+      .map(x => ({ ...x, vendor: (kitchens.find(k => k.id === x.kitchen_id) || {}).public_name, options: x.status === "waiting" ? shOptions(x) : null })); },
+    async shortageAnswer(id, swap, ids) { const x = shortages.find(y => y.id === id); if (!x) throw new Error("Not found."); const o = orders.find(y => y.id === x.order_id);
+      if (!((me && o.user_id === me.id) || (!o.user_id && (ids || []).includes(o.id)))) throw new Error("Sign in with the account that placed this order."); return shApply(x, swap || null); },
+    async adminShortage(order, name, amount, mode) { const o = orders.find(x => x.id === order); if (!o) throw new Error("Order not found.");
+      name = String(name || "").trim(); amount = Math.round(Number(amount) * 100) / 100; const food = (Number(o.quote_price ?? o.unit_price) + Number(o.addons_total || 0)) * o.qty;
+      if (!name) throw new Error("Say what the vendor didn't have."); if (!(amount > 0)) throw new Error("Enter the amount.");
+      if (amount > food) throw new Error("That's more than the food on this order (" + food.toFixed(2) + ").");
+      const x = { id: "x" + uid(), order_id: o.id, kitchen_id: o.kitchen_id, order_date: o.order_date, kind: "other", name, value: amount, status: "refunded", refund: amount, deduction: amount, by_team: true, created_at: nowIso(), resolved_at: nowIso() };
+      if (!["wallet", "momo", "already"].includes(mode)) throw new Error("Choose how the customer gets the money.");
+      if (mode === "already") x.credited = "already";
+      else if (mode === "wallet" && o.user_id) x.credited = shPay(x, amount, (kitchens.find(k => k.id === o.kitchen_id) || {}).public_name + " didn't have " + name);
+      else { o.refund_due = Number(o.refund_due || 0) + amount; o.refund_needed = true; x.credited = "momo"; }
+      shortages.push(x); return null; },
+    async moneyShortages(a, b) { const sh = shortages.filter(x => x.order_date >= a && x.order_date <= b && x.deduction > 0), r2 = v => Math.round(v * 100) / 100;
+      const days = [...new Set(sh.map(x => x.order_date))].map(d => ({ day: d, recovered: r2(sh.filter(x => x.order_date === d && x.credited === "already").reduce((t, x) => t + x.deduction, 0)), deducted: r2(sh.filter(x => x.order_date === d).reduce((t, x) => t + x.deduction, 0)) }));
+      const vendors = [...new Set(sh.map(x => x.kitchen_id))].map(id => ({ id, deducted: r2(sh.filter(x => x.kitchen_id === id).reduce((t, x) => t + x.deduction, 0)) })); return { days, vendors }; },
     async bellStatus() { return { last_at: nowIso(), today: 3 }; },
     async moneyDays(from, to) {   // same sums as admin_money_days on the server
       if (settings.reports_from && from < settings.reports_from) from = settings.reports_from;
@@ -1910,7 +1983,7 @@ function makeDemoApi() {
         return { id: k.id, name: k.name, food: r2(fd), fee: r2(fee), earned: r2(fd - fee), paid: r2(payouts.filter(x => x.kitchen_id === k.id && x.payee_type === "seller" && String(x.created_at).slice(0, 10) >= from && String(x.created_at).slice(0, 10) <= to).reduce((t, x) => t + Number(x.amount), 0)) }; }).filter(v => v.food > 0);
       const rid = riders.map(r => { const ps = pl.filter(p => p.rider_id === r.id && p.status === "delivered"); return { id: r.id, name: r.name, deliveries: ps.length, trips: r2(ps.reduce((t, p) => t + Number(p.trip), 0)),
         paid: r2(payouts.filter(x => x.rider_id === r.id && x.payee_type === "rider" && String(x.created_at).slice(0, 10) >= from && String(x.created_at).slice(0, 10) <= to).reduce((t, x) => t + Number(x.amount), 0)) }; }).filter(r => r.deliveries);
-      return { days, vendors, riders: rid }; },
+      return withShortages({ days, vendors, riders: rid }, await this.moneyShortages(from, to)); },
     async payments() { if (!me) return []; const by = {}; orders.filter(o => o.user_id === me.id && ["paid", "collected"].includes(o.status)).forEach(o => { const k = o.order_date + o.code, m = Math.max(0, dueOf(o) - (o.wallet_used || 0) - Number(o.carried_amount || 0));
       const x = by[k] = by[k] || { at: o.created_at, order_date: o.order_date, code: o.code, items: [], paid: 0, refunded: 0, refunded_at: null }; x.items.push(o.qty + " × " + o.item_name); x.paid += m; });
       return Object.values(by).filter(x => x.paid > 0).map(x => ({ ...x, items: x.items.join(", ") })); },
@@ -2270,6 +2343,15 @@ function makeSupabaseApi() {
     sendInvite: id => msgFn({ action: "invite", kitchen: id }),
     async myVendorInvites() { const r = await sb.rpc("my_vendor_invites"); return r.error ? [] : r.data || []; },
     vendorRemind: id => rpc("vendor_remind", { p_kitchen: id }),
+    // Update 57: sold out today, and items the vendor didn't have
+    async soldOutList(d) { const r = await sb.from("sold_out").select("item_id,addon").eq("order_date", d); return r.error ? [] : r.data || []; },
+    kitchenSoldOut: (t, item, addon, on, d) => rpc("kitchen_sold_out", { p_token: t, p_item: item, p_addon: addon || "", p_on: !!on, p_date: d || null }),
+    kitchenOutOf: (t, dish, addon, d) => rpc("kitchen_out_of", { p_token: t, p_item_name: dish, p_addon: addon || "", p_date: d || null }),
+    async kitchenShortages(t, d) { const r = await sb.rpc("kitchen_shortages", { p_token: t, p_date: d || null }); return r.error ? { sold_out: [], shortages: [] } : r.data; },
+    async myShortages(ids) { const r = await sb.rpc("my_shortages", { p_orders: ids && ids.length ? ids : null }); return r.error ? [] : r.data || []; },
+    shortageAnswer: (id, swap, ids) => rpc("shortage_answer", { p_short: id, p_swap: swap || null, p_orders: ids && ids.length ? ids : null }),
+    adminShortage: (order, name, amount, mode) => rpc("admin_shortage", { p_order: order, p_name: name, p_amount: amount, p_mode: mode }),
+    async moneyShortages(a, b) { const r = await sb.rpc("admin_money_shortages", { p_from: a, p_to: b }); return r.error ? { days: [], vendors: [] } : r.data; },
     vendorWaitStop: id => rpc("vendor_wait_stop", { p_kitchen: id }),
     // Signed in = a saved session on this phone. Checked with the server when it can be reached, so a slow
     // network or a token refresh at launch never makes you look signed out.
@@ -2425,7 +2507,7 @@ function makeSupabaseApi() {
     async renameOrderAddons(item, renames) { const r = await sb.rpc("admin_rename_addons", { p_item: item, p_renames: renames });
       if (r.error && /function|schema cache/i.test(r.error.message)) throw new Error("Run the latest choppool-update.sql (version 36) in Supabase once, then try again."); return must(r); },
     async moneyDays(from, to) { const r = await sb.rpc("admin_money_days", { p_from: from, p_to: to });
-      if (r.error && /admin_money_days|schema cache/i.test(r.error.message)) throw new Error("Run the latest choppool-update.sql (version 38) in Supabase once to see the daily money report."); return must(r); },
+      if (r.error && /admin_money_days|schema cache/i.test(r.error.message)) throw new Error("Run the latest choppool-update.sql (version 38) in Supabase once to see the daily money report."); return withShortages(must(r), await this.moneyShortages(from, to)); },
     // Mobile money payments for Activity (update 37); empty before the update is run
     async bellStatus() { const r = await sb.rpc("bell_status"); return r.error ? null : r.data; },
     async payments() { const r = await sb.rpc("my_payments"); return r.error ? [] : r.data || []; },
@@ -3234,6 +3316,12 @@ async function viewOrder() {
       api.orderHistory(oldest).then(r => { const have = new Set((S.hist || []).map(o => o.id)); S.hist = (S.hist || []).concat((r || []).filter(o => !have.has(o.id))); S.histMore = (r || []).length >= 20; renderOrders(); }).catch(() => { hm.disabled = false; hm.textContent = "Load more"; }); return; }
     const vd = e.target.closest("[data-vendor]"); if (vd) return openVendor(vd.dataset.vendor);
     const od = e.target.closest("[data-odetail]"); if (od) return openOrderDetails(od.dataset.odetail);
+    const shb = e.target.closest("[data-shswap], [data-shback]"); if (shb) { if (shb.disabled) return; shb.disabled = true;
+      const id = shb.dataset.shswap || shb.dataset.shback, swap = shb.dataset.sw || null, ids = (local.get("cp_orders") || []).map(o => o.id);
+      api.shortageAnswer(id, swap, ids).then(r => { r = r || {};
+        toast(swap ? "Swapped for " + swap + "." + (Number(r.refund) > 0 ? " " + money(r.refund) + (r.to === "wallet" ? " is back in your wallet." : " comes back by mobile money.") : "")
+          : (Number(r.refund) > 0 ? money(r.refund) + (r.to === "wallet" ? " is back in your wallet." : " comes back by mobile money.") : "Done."));
+        refreshMine(); if (S.user) api.wallet().then(w => { S.balance = Number(w.balance) || 0; S.walletEntries = w.entries || []; }).catch(() => {}); }).catch(er => { shb.disabled = false; toast(cleanErr(er)); refreshMine(); }); return; }
     const ocd = e.target.closest(".order-card[data-ocard]"); if (ocd && !e.target.closest("button, a, input, select, textarea, label, [data-share]")) return openOrderDetails(ocd.dataset.ocard);
     const pn = e.target.closest("[data-paynow]"); if (pn) return payFromOrders(pn);
     const fx = e.target.closest("[data-fixpay]"); if (fx) return openFixPayment((S.mine || []).find(o => o.id === fx.dataset.fixpay), fx.dataset.mode);
@@ -3735,8 +3823,14 @@ function tickCountdown() {
   if ($("#ghNow")) $("#ghNow").textContent = ghanaNow();
 }
 const saveBoot = () => { if (!DEMO) local.set("cp_boot", { v: 2, date: S.date || orderDate(S.settings), board: S.board, load: { settings: S.settings, sites: S.sites, menus: S.menus, items: MENU.raw, discounts: S.discounts || [], payMethods: S.payMethods, pop: S.pop, scores: S.scores, siteCounts: S.siteCounts } }); };
+// Update 57: what's sold out today (whole dishes and single extras)
+function applySoldOut(list) {
+  S.soldOut = list || []; const on = (id, a) => S.soldOut.some(x => x.item_id === id && x.addon === a);
+  (S.items || []).forEach(i => { i.soldout = on(i.id, ""); (i.addons || []).forEach(a => { a.soldout = on(i.id, a.name); }); });
+}
 async function refreshBoard() {
   try { S.board = await api.board(S.date); } catch (e) { console.error(e); return; }
+  if (api.soldOutList) api.soldOutList(S.date).then(applySoldOut).catch(() => {});
   if (!S.bootSaved || Math.random() < 0.2) { S.bootSaved = true; saveBoot(); }
   if ($("#pools")) { renderPools(); renderHero(); }
   announceActivity();
@@ -4178,7 +4272,7 @@ const addonsShort = keys => { const m = new Map(); (keys || []).forEach(k => m.s
 const lineAdd = l => addonSum(lineItem(l).addons, l.addons || []);
 // Extras chips: tap to add one; then − count + (up to 5 of each per plate)
 const xKeys = ex => [...ex].flatMap(([k, c]) => Array(c).fill(k));
-const xLive = a => !a.off && !a.pending;
+const xLive = a => !a.off && !a.pending && !a.soldout;
 // Optional extras vs required choices (options tagged with a group, update 47): pick exactly one in each group
 const xOpt = a => xLive(a) && !a.group;
 const choiceGroups = list => [...new Set((list || []).filter(a => a.group && xLive(a)).map(a => a.group))];
@@ -4265,8 +4359,8 @@ function drawVendor() {
       <div class="vfacts">${facts.map(([b, t]) => `<div><b>${b}</b><span>${esc(t)}</span></div>`).join("")}</div>
       <div id="vpBanner">${vendorBanner(k)}</div>
       <div class="vtabs" role="tablist"><button data-vtab="menu" aria-pressed="${S.vp.tab === "menu"}">Menu</button><button data-vtab="rev" aria-pressed="${S.vp.tab === "rev"}">Reviews${sc.ratings ? " · " + sc.ratings : ""}</button></div>
-      <div id="vpBody" class="stack" style="gap:8px">${S.vp.tab === "menu" ? groups.map(([t, ds]) => `<h3 class="vcat">${esc(t)}</h3>` + ds.map(d => `<button class="vitem" data-dish="${esc(d.id)}"${v.st.full && !(S.noSite ? null : myOrderIn(k)) ? " disabled" : ""}>
-          <span class="vph" style="background:${tint(i0)}">${plate(d, k.id)}</span><span class="vtx"><strong>${esc(d.name)}</strong>${choiceGroups(d.addons).length ? `<span class="ds">${esc(choiceGroups(d.addons).map(g => g + ": " + d.addons.filter(a => a.group === g && xLive(a)).map(a => a.name).join(", ")).join(" · "))}</span>` : ""}${(d.addons || []).some(xOpt) ? `<span class="ds">Extras: ${esc(d.addons.filter(xOpt).map(a => a.name).join(", "))}</span>` : ""}<span class="pr num">${priceTag(d)}</span></span><span class="plus" aria-hidden="true">${GLYPH.plus}</span></button>`).join("")).join("")
+      <div id="vpBody" class="stack" style="gap:8px">${S.vp.tab === "menu" ? groups.map(([t, ds]) => `<h3 class="vcat">${esc(t)}</h3>` + ds.map(d => `<button class="vitem${d.soldout ? " sold" : ""}" data-dish="${esc(d.id)}"${d.soldout || (v.st.full && !(S.noSite ? null : myOrderIn(k))) ? " disabled" : ""}>
+          <span class="vph" style="background:${tint(i0)}">${plate(d, k.id)}</span><span class="vtx"><strong>${esc(d.name)}</strong>${d.soldout ? `<span class="ds soldtag">Sold out today</span>` : ""}${choiceGroups(d.addons).length ? `<span class="ds">${esc(choiceGroups(d.addons).map(g => g + ": " + d.addons.filter(a => a.group === g && xLive(a)).map(a => a.name).join(", ")).join(" · "))}</span>` : ""}${(d.addons || []).some(xOpt) ? `<span class="ds">Extras: ${esc(d.addons.filter(xOpt).map(a => a.name).join(", "))}</span>` : ""}<span class="pr num">${priceTag(d)}</span></span><span class="plus" aria-hidden="true">${GLYPH.plus}</span></button>`).join("")).join("")
         || `<p class="small muted">No dishes on the menu yet.</p>` : `<p class="small muted">Loading reviews…</p>`}</div>
     </div>`;
   if ($("#vfoot")) { $("#vfoot").innerHTML = vendorFoot(k); $("#vfoot").classList.toggle("on", !!$("#vfoot").innerHTML); }
@@ -4453,10 +4547,27 @@ function paidLine(o, kids, compact) {
   return (paid > 0 && !compact ? `<p class="small opaid"><span>Paid</span><b class="num">${money(paid)}</b><span class="muted">incl. delivery and service</span></p>` : "")
     + (due > 0 ? `<p class="small opaid"><span>To pay</span><b class="num">${money(due)}</b><span class="muted">${o.pay_issue ? "" : (S.unpaid || []).some(u => u.id === o.id) ? "not paid yet" : "payment being checked"}</span></p>` : "");
 }
+// Update 57: the vendor ran out of something on this order
+const shortsOf = (o, kids) => { const ids = new Set([o.id, ...(kids || []).map(c => c.id)]); return (S.short || []).filter(x => ids.has(x.order_id)); };
+const shortTo = x => x.credited === "wallet" ? " back to your wallet" : x.credited === "momo" ? " back by mobile money" : x.credited === "cancelled" ? " refunded" : " back";
+const shortDone = x => x.status === "swapped" ? x.name + " swapped for " + x.swap_to + (Number(x.refund) > 0 ? ", " + money(x.refund) + shortTo(x) : "")
+  : x.credited === "cancelled" ? "Ran out of " + x.name + ": meal cancelled, " + money(x.refund) + (x.credited === "cancelled" ? " refunded" : "")
+  : x.name + " not available: " + money(x.refund) + shortTo(x);
+function shortBanner(o, kids) {
+  const xs = shortsOf(o, kids); if (!xs.length) return "";
+  return xs.map(x => {
+    if (x.status !== "waiting") return x.kind === "other" ? "" : `<p class="small muted shdone">${esc(shortDone(x))}.</p>`;
+    const left = Math.max(1, Math.ceil((Date.parse(x.decide_by) - Date.now()) / 6e4)), q = (o.qty || 1), per = Number(x.value) / q, opts = x.options || [];
+    const sw = opts.slice(0, 4).map(a => { const back = Math.round(Math.max(0, per - Number(a.price)) * q * 100) / 100;
+      return `<button class="ghost shbtn" data-shswap="${esc(x.id)}" data-sw="${esc(a.name)}"><span>${esc(a.name)}</span>${back > 0 ? `<span class="small muted">${money(back)} back</span>` : ""}</button>`; }).join("");
+    return `<div class="vbanner w shban" style="display:grid;gap:10px"><span><b>${esc(x.vendor || "Your vendor")} ran out of ${esc(x.name)}</b> · ${opts.length ? `Pick a swap or take your money back. <span class="muted">${left} min left, then money back.</span>` : x.kind === "dish" ? `Nothing else at the same price, so this meal is cancelled and refunded in full. <span class="muted">Automatic in ${left} min.</span>` : `Your money comes back for it. <span class="muted">Automatic in ${left} min, or tap now.</span>`}</span>
+      ${opts.length ? `<div class="shopts">${sw}</div>` : ""}
+      <button class="${opts.length ? "linkbtn" : "btn"} shback" data-shback="${esc(x.id)}">${x.kind === "dish" ? "Cancel this meal · full refund" : "Money back · " + money(x.value)}</button></div>`; }).join("");
+}
 function orderCard(o, all, next) {
   const step = progressOf(o), k = menuOf(o.kitchen_id), kids = all.filter(c => c.parent_id === o.id).sort((a, b) => a.created_at < b.created_at ? -1 : 1), liveKids = kids.filter(c => c.status !== "cancelled");
   const s4 = Math.min(5, step);
-  const needsYou = canConfirm(o) || o.status === "quoted" || (o.status === "pending" && o.pay_issue) || (S.unpaid || []).some(u => u.id === o.id);   // outline = something for you to do
+  const needsYou = shortsOf(o, kids).some(x => x.status === "waiting") || canConfirm(o) || o.status === "quoted" || (o.status === "pending" && o.pay_issue) || (S.unpaid || []).some(u => u.id === o.id);   // outline = something for you to do
   return `<article class="order-card${needsYou ? " next" : ""}${S.flashCard === o.id ? " flash" : ""}" data-ocard="${esc(o.id)}" data-ocode="${esc(o.code || "")}" data-odate="${esc(o.order_date || "")}"><div class="head"><span class="tile" style="background:${tint(menuIndex(o.kitchen_id))}">${art(dishKind(S.items.find(i => i.kitchen_id === o.kitchen_id && i.name === o.item_name) || o.item_name))}</span>
       <div><strong>${esc(k.public_name || "")}</strong>${groupDishes([o, ...liveKids]).map(g => { const key = dishKey;
         const can = removable(o, liveKids, g.key) > 0;   // plates of this dish you could take off now
@@ -4466,6 +4577,7 @@ function orderCard(o, all, next) {
       <p class="status-text">${esc(statusLine(o))}</p>
       ${paidLine(o, liveKids, true)}
       ${o.status === "quoted" ? quoteBreakdown(o) + (o.quote_pay_by ? `<p class="small" style="font-weight:700;color:var(--warn-ink, var(--accent-2))" data-paywin="${esc(o.quote_pay_by)}">${payWindowText(o.quote_pay_by)}</p>` : "") + `<button class="btn wide" data-pay="${esc(o.id)}">Pay ${money(o.amount_due)}</button>` : ""}
+      ${shortBanner(o, kids)}
       ${soloBanner(o)}
       ${canConfirm(o) ? `<div class="recv"><span>Got everything?</span><div class="row" style="gap:8px"><button class="btn" data-gotit="${esc(o.id)}">Got my food</button><button class="ghost" data-problem="${esc(o.id)}">Report a problem</button></div></div>` : ""}
       ${o.problem ? `<div class="vbanner w"><span><b>${o.problem_resolved ? "Problem sorted" : "Problem reported"}</b> · ${esc(o.problem)}${o.problem_resolved ? "" : ". We're on it; your cashback waits until it's sorted."}</span></div>` : ""}
@@ -4509,6 +4621,7 @@ function openOrderDetails(id) {
       ${paidNow ? row(o.pay_via === "paystack" ? "Paid by mobile money or card" : o.pay_via === "wallet" ? "Paid from wallet" : o.pay_via ? "Paid by mobile money" : "Paid", paidNow + psFee) : ""}${owed ? row("<strong>Still to pay</strong>", owed, "tot") : ""}
     </div>`}
     ${v && o.status !== "cancelled" ? `<div class="note stack" style="gap:4px"><span><strong>Delivery is shared.</strong> You paid the full trip; your share is now <strong>${money(share)} a meal</strong>.</span><span class="small">${esc(cb)}</span></div>` : ""}
+    ${(S.short || []).filter(x => xs.some(y => y.id === x.order_id) && x.status !== "waiting").map(x => `<div class="note small">${esc(shortDone(x))}.</div>`).join("")}
     ${past ? "" : `<div class="ledger odl">
       <div><span>Your meals</span><strong>${meals}</strong></div>
       <div><span>Lunch arrives</span><strong>around ${fmtTime(S.settings.delivery_time)}</strong></div>
@@ -5117,6 +5230,7 @@ async function refreshMine() {
   let rows = [];
   if (saved.length || S.user) { try { rows = await api.myOrders(saved.map(o => o.id)); } catch (e) { return; } }
   S.mine = rows;
+  if (api.myShortages && rows.some(o => ["paid", "collected", "cancelled"].includes(o.status) && o.order_date >= addDays(today(), -1))) { try { S.short = await api.myShortages(saved.map(o => o.id)); } catch (e) {} } else S.short = [];
   // Orders still waiting for an online payment (only asked when online payment is on, or something looks unpaid)
   if (S.user && api.unpaidOnline && (["team", "paystack"].includes((S.settings || {}).pay_mode) || rows.some(o => o.status === "pending" && !o.momo_ref && !o.pay_issue && !isTrayKid(o)))) {
     try { S.unpaid = await api.unpaidOnline() || []; } catch (e) {}
@@ -5327,7 +5441,7 @@ function openOrder(menuId, opt = {}) {
   const s = S.settings, k = menuOf(menuId), site = siteOf(join ? join.site_id : S.siteId), st = menuState(k);
   const dishes = S.items.filter(i => i.kitchen_id === k.id), i0 = menuIndex(k.id);
   const me = local.get("cp_me") || {};
-  let qty = preset ? Math.min(5, preset.qty || 1) : 1, item = (preset && dishes.find(d => d.id === preset.item_id)) || dishes[0], special = false;
+  let qty = preset ? Math.min(5, preset.qty || 1) : 1, item = (preset && dishes.find(d => d.id === preset.item_id && !d.soldout)) || dishes.find(d => !d.soldout) || dishes[0], special = false;
   const trayMode = !!opt.tray, tray = trayMode ? trayFor(k.id) : null;   // several dishes: a new order, or added to your code
   if (trayMode && !tray.lines.length) return toast("Your order is empty. Tap + on a dish to add it.");
   let payFrom = defaultPM();
@@ -5347,7 +5461,7 @@ function openOrder(menuId, opt = {}) {
     <form id="orderForm" class="stack" novalidate>
       ${trayMode ? `<div class="group"><div class="top"><p class="group-title">Your order</p><button type="button" class="linkbtn" id="moreDishes">+ Add more dishes</button></div><div class="tlines" id="tLines"></div></div>` : ""}
       <div class="group${trayMode ? " hidden" : ""}"><p class="group-title">Choose your meal</p><div class="dishes">
-        ${dishes.map((d, n) => `<label class="dish"><input type="radio" name="dish" value="${esc(d.id)}"${d === item ? " checked" : ""}><span class="tile" style="background:${tint(i0)}">${plate(d, k.id)}</span><span>${esc(d.name)}</span><span class="price num">${priceTag(d)}</span></label>`).join("")}
+        ${dishes.map((d, n) => `<label class="dish${d.soldout ? " sold" : ""}"><input type="radio" name="dish" value="${esc(d.id)}"${d === item && !d.soldout ? " checked" : ""}${d.soldout ? " disabled" : ""}><span class="tile" style="background:${tint(i0)}">${plate(d, k.id)}</span><span>${esc(d.name)}</span><span class="price num">${d.soldout ? "Sold out" : priceTag(d)}</span></label>`).join("")}
       </div></div>
       <div class="row${trayMode ? " hidden" : ""}"><p class="group-title">How many of this meal?</p><div class="qty"><button type="button" id="minus" aria-label="One less">${GLYPH.minus}</button><output id="q">${qty}</output><button type="button" id="plus" aria-label="One more">${GLYPH.plus}</button></div></div>
       <div class="group${trayMode ? " hidden" : ""}" id="extrasGroup"></div>
@@ -6381,6 +6495,12 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
           <p class="small">${esc(o.problem)} · ${esc((A.kitchens.find(k => k.id === o.kitchen_id) || {}).public_name || "")} ${o.phone ? ` · <a href="tel:${esc(o.phone)}">${esc(fmtPhone(o.phone))}</a>` : ""}</p>
           <form class="inline" data-form="resolve" data-id="${esc(o.id)}" style="grid-template-columns:${isOwner ? "1.6fr .7fr" : "1fr"} auto"><div><label>What you did</label><input name="note" placeholder="Called, vendor will replace it tomorrow"></div>${isOwner ? `<div><label>Credit (GHS)</label><input name="credit" inputmode="decimal" placeholder="0"></div>` : ""}<button class="btn">Mark sorted</button></form></div>`).join("")}</div>`
         : `<p class="muted small">No open problems. Customers can report one after collecting; their cashback waits until it's sorted.</p>`}
+      <h2>Vendor didn't have it</h2>
+      <div class="card stack" style="gap:8px"><p class="small muted" style="margin:0">A customer paid for something the vendor didn't have. Record it here: it comes off the vendor's earnings, not your profit. Vendors can also tap <strong>Sold out</strong> on their page and customers choose a swap or money back themselves.</p>
+        <form class="stack" data-form="short" style="gap:8px"><div class="grid2" style="gap:8px"><div><label>Order code</label><input name="code" autocomplete="off" placeholder="e.g. H-204"></div><div><label>What she didn't have</label><input name="item" placeholder="Fish"></div></div>
+          <div class="grid2" style="gap:8px"><div><label>Amount (GHS)</label><input name="amount" inputmode="decimal" placeholder="10"></div><div><label>The customer</label><select name="mode">${isOwner ? `<option value="wallet">Gets it in their wallet now</option>` : ""}<option value="momo">Gets it by mobile money (Refunds due)</option><option value="already">Was already credited</option></select></div></div>
+          <p class="small muted" style="margin:0">Use <strong>Was already credited</strong> when you already gave the customer cashback or credit for it: your profit gets it back from the vendor.</p>
+          <p class="small err" data-err></p><button class="btn" style="justify-self:start">Record</button></form></div>
       <h2>Wallets</h2>
       ${(A.wallets || []).length ? `<input type="search" id="wSearch" placeholder="Search name, email or phone" aria-label="Search wallets" value="${esc(S.wq || "")}" style="margin-bottom:10px">
         <div class="table-wrap"><table id="wTable"><tr><th>Customer</th><th>Phone</th><th>Balance</th></tr>${A.wallets.map(w => `<tr${isOwner ? ` class="wrow" data-wallet="${esc(w.user_id)}" tabindex="0" role="button" aria-label="Adjust ${esc(w.name || w.email || "")} wallet"` : ""} data-wq="${esc([w.name, w.email, w.phone, String(w.phone || "").replace(/\D/g, "")].join(" ").toLowerCase())}"><td>${esc(w.name || "")} <span class="muted small">${esc(w.email || "")}</span></td><td class="num">${esc(fmtPhone(w.phone || ""))}</td><td class="num">${money(w.balance)}${isOwner ? ' <span class="muted">›</span>' : ""}</td></tr>`).join("")}</table></div>
@@ -7160,6 +7280,13 @@ async function adminSubmit(e) {
       await api.updateOrder(f.dataset.id, { refund_needed: false, refund_due: 0, refund_amount: Number(f.dataset.amt) || 0, refund_ref: ref, refunded_at: new Date().toISOString(), refunded_by: (S.user && S.user.email) || "team" }); toast("Refund recorded");
     }
     if (f.dataset.form === "unmatched") { await api.markUnmatched(f.dataset.id, v("ref")); toast("Refund recorded"); }
+    if (f.dataset.form === "short") {
+      const code = v("code").toUpperCase().replace(/\s/g, ""), list = (A0 => (A0 && A0.orders) || [])(S.admin), o = list.find(x => String(x.code).toUpperCase() === code && ["paid", "collected"].includes(x.status) && !x.parent_id) || list.find(x => String(x.code).toUpperCase() === code && ["paid", "collected"].includes(x.status));
+      if (!o) return fail("No paid order with code " + (code || "…") + " on this day. Pick the day of the order first.");
+      const amt = Number(v("amount")); if (!(amt > 0)) return fail("Enter the amount.");
+      await api.adminShortage(o.id, v("item"), amt, v("mode") || "already");
+      toast(v("mode") === "already" ? "Recorded. It comes off " + ((S.admin.kitchens || []).find(k => k.id === o.kitchen_id) || {}).public_name + "'s earnings and back into your profit." : "Recorded. It comes off the vendor's earnings.");
+    }
     if (f.dataset.form === "resolve") { await api.resolveProblem(f.dataset.id, v("note"), Number(v("credit")) || 0); toast("Marked sorted. Cashback released."); }
     if (f.dataset.form === "payout") {
       const a = Number(v("amount")); if (!(a > 0)) return fail("Enter the amount you paid.");
@@ -7212,19 +7339,19 @@ function trend(c, p, pct) {
 // Reports: weekly report or (owner) the daily money report for any period
 const repTabs = cur => `<div class="fchips" style="margin:0 0 12px;padding:0">${[["week", "Weekly report"], ["money", "Daily money"], ["pnl", "Income statement"]].map(([k, l]) => `<button data-repview="${k}" aria-pressed="${k === cur}">${l}</button>`).join("")}</div>`;
 document.addEventListener("click", e => { const b = e.target.closest("[data-repview]"); if (!b) return; S.repView = b.dataset.repview; renderAdmin(true); });
-const MONEY_COLS = [["day", "Date"], ["orders", "Orders"], ["meals", "Meals"], ["received", "Received"], ["food", "Food"], ["vendor_fee", "ChopPool vendor fee"], ["owed_vendors", "Owed to vendors"],
-  ["service", "Service fees"], ["delivery_in", "Delivery charged"], ["trips_riders", "Trips: ChopPool riders"], ["trips_apps", "Trips: Bolt/Yango/other"], ["cashback", "Cashback"], ["credits", "Credits given"], ["paystack_fees", "Paystack fees"], ["profit", "Profit"],
+const MONEY_COLS = [["day", "Date"], ["orders", "Orders"], ["meals", "Meals"], ["received", "Received"], ["food", "Food"], ["vendor_fee", "ChopPool vendor fee"], ["deducted", "Vendor didn't have"], ["owed_vendors", "Owed to vendors"],
+  ["service", "Service fees"], ["delivery_in", "Delivery charged"], ["trips_riders", "Trips: ChopPool riders"], ["trips_apps", "Trips: Bolt/Yango/other"], ["cashback", "Cashback"], ["credits", "Credits given"], ["recovered", "Recovered from vendors"], ["paystack_fees", "Paystack fees"], ["profit", "Profit"],
   ["refunds", "Refunds"], ["paid_vendors", "Paid out to vendors"], ["paid_riders", "Paid out to riders"]];
 function moneyRows(R) {
-  const rows = (R.days || []).map(d => { const n = k => Number(d[k] || 0); return { ...d, owed_vendors: Math.round((n("food") - n("vendor_fee")) * 100) / 100,
-    profit: Math.round((n("service") + n("vendor_fee") + n("delivery_in") - n("trips_riders") - n("trips_apps") - n("cashback") - n("credits") - n("paystack_fees")) * 100) / 100 }; });
+  const rows = (R.days || []).map(d => { const n = k => Number(d[k] || 0); return { ...d, owed_vendors: Math.round((n("food") - n("vendor_fee") - n("deducted")) * 100) / 100,
+    profit: Math.round((n("service") + n("vendor_fee") + n("delivery_in") - n("trips_riders") - n("trips_apps") - n("cashback") - n("credits") + n("recovered") - n("paystack_fees")) * 100) / 100 }; });
   const tot = { day: "Total" }; MONEY_COLS.slice(1).forEach(([k]) => { tot[k] = Math.round(rows.reduce((t, r) => t + Number(r[k] || 0), 0) * 100) / 100; });
   tot.trips_estimated = rows.reduce((t, r) => t + Number(r.trips_estimated || 0), 0); tot.cashback_estimated = rows.reduce((t, r) => t + Number(r.cashback_estimated || 0), 0); return { rows, tot };
 }
 function moneyCsv(R, from, to) {
   const q = x => '"' + String(x ?? "").replace(/"/g, '""') + '"', { rows, tot } = moneyRows(R);
   return ["ChopPool daily money " + from + " to " + to, MONEY_COLS.map(c => q(c[1])).join(","), ...rows.concat([tot]).map(r => MONEY_COLS.map(([k]) => q(k === "day" ? r[k] : Number(r[k] || 0).toFixed(k === "orders" || k === "meals" ? 0 : 2))).join(",")),
-    "", "Vendors", ["Vendor", "Food", "ChopPool fee", "Earned", "Paid out in period"].map(q).join(","), ...(R.vendors || []).map(v => [v.name, v.food, v.fee, v.earned, v.paid].map(q).join(",")),
+    "", "Vendors", ["Vendor", "Food", "ChopPool fee", "Didn't have", "Earned", "Paid out in period"].map(q).join(","), ...(R.vendors || []).map(v => [v.name, v.food, v.fee, v.deducted || 0, v.earned, v.paid].map(q).join(",")),
     "", "Riders", ["Rider", "Deliveries", "Trips", "Paid out in period"].map(q).join(","), ...(R.riders || []).map(r => [r.name, r.deliveries, r.trips, r.paid].map(q).join(","))].join("\n");
 }
 function renderMoneyReport(body) {
@@ -7235,7 +7362,7 @@ function renderMoneyReport(body) {
       <div class="row" style="gap:8px;flex-wrap:wrap"><select id="mPer" aria-label="Period" style="width:auto">${[["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"], ["custom", "Pick dates"]].map(([k, l]) => `<option value="${k}"${k === per ? " selected" : ""}>${l}</option>`).join("")}</select>
       ${per === "custom" ? `<input type="date" id="mFrom" value="${from}" max="${t}" style="width:auto" aria-label="From"><input type="date" id="mTo" value="${to}" max="${t}" style="width:auto" aria-label="To">` : ""}
       <button class="ghost" id="mCopy">Copy for Excel</button><button class="ghost" id="mCsv">Download CSV</button></div></div>
-    <p class="small muted" style="margin:0">${fmtDate(from)} to ${fmtDate(to)} · paid orders only, by order day. Profit = service fees + ChopPool vendor fee + delivery charged − trip costs − cashback − credits given − Paystack fees (1.95%, only while ChopPool paid them). Cashback includes what's still due on orders not received yet (est.). Credits given = wallet credit to sort problems, and credit added by hand. Paid out = payments you recorded under Money owed.</p>
+    <p class="small muted" style="margin:0">${fmtDate(from)} to ${fmtDate(to)} · paid orders only, by order day. Profit = service fees + ChopPool vendor fee + delivery charged − trip costs − cashback − credits given − Paystack fees (1.95%, only while ChopPool paid them). Cashback includes what's still due on orders not received yet (est.). Credits given = wallet credit to sort problems, and credit added by hand. Vendor didn't have = taken off the vendor's earnings for items she didn't have; Recovered = the part you had already credited the customer for. Paid out = payments you recorded under Money owed.</p>
     <div id="mBody"><div class="skeleton" style="height:180px"></div></div></section>`;
   $("#mPer").addEventListener("change", e => { S.moneyPer = e.target.value; renderAdmin(true); });
   ["#mFrom", "#mTo"].forEach(id => $(id)?.addEventListener("change", () => { S.moneyFrom = $("#mFrom").value; S.moneyTo = $("#mTo").value; renderAdmin(true); }));
@@ -7245,7 +7372,7 @@ function renderMoneyReport(body) {
       <div class="table-wrap"><table class="mtable"><tr>${MONEY_COLS.map(c => `<th>${esc(c[1])}</th>`).join("")}</tr>${rows.map(r => `<tr>${MONEY_COLS.map(([k]) => `<td class="num${k === "profit" && r[k] < 0 ? " neg" : ""}">${f(k, r[k])}${k === "trips_apps" && r.trips_estimated ? ' <span class="small muted" title="Trip not booked yet: estimated">est.</span>' : ""}${k === "cashback" && r.cashback_estimated ? ' <span class="small muted" title="Includes cashback still due on orders not received yet">est.</span>' : ""}</td>`).join("")}</tr>`).join("")}
       <tr class="tsum">${MONEY_COLS.map(([k]) => `<td class="num">${k === "day" ? "<b>Total</b>" : `<b>${f(k, tot[k])}</b>`}</td>`).join("")}</tr></table></div>`
       : `<p class="muted">No paid orders in this period.</p>`}
-      <div class="grid2" style="margin-top:14px;align-items:start"><section class="card stack" style="gap:8px"><h3>Vendors</h3>${(R.vendors || []).length ? `<div class="table-wrap"><table><tr><th>Vendor</th><th>Food</th><th>ChopPool fee</th><th>Earned</th><th>Paid out</th></tr>${R.vendors.map(v => `<tr><td>${esc(v.name)}</td><td class="num">${money(v.food)}</td><td class="num">${money(v.fee)}</td><td class="num"><b>${money(v.earned)}</b></td><td class="num">${money(v.paid)}</td></tr>`).join("")}</table></div>` : `<p class="small muted">None in this period.</p>`}</section>
+      <div class="grid2" style="margin-top:14px;align-items:start"><section class="card stack" style="gap:8px"><h3>Vendors</h3>${(R.vendors || []).length ? `<div class="table-wrap"><table><tr><th>Vendor</th><th>Food</th><th>ChopPool fee</th>${R.vendors.some(v => v.deducted) ? "<th>Didn't have</th>" : ""}<th>Earned</th><th>Paid out</th></tr>${R.vendors.map(v => `<tr><td>${esc(v.name)}</td><td class="num">${money(v.food)}</td><td class="num">${money(v.fee)}</td>${R.vendors.some(z => z.deducted) ? `<td class="num">${v.deducted ? "−" + money(v.deducted) : "–"}</td>` : ""}<td class="num"><b>${money(v.earned)}</b></td><td class="num">${money(v.paid)}</td></tr>`).join("")}</table></div>` : `<p class="small muted">None in this period.</p>`}</section>
       <section class="card stack" style="gap:8px"><h3>ChopPool riders</h3>${(R.riders || []).length ? `<div class="table-wrap"><table><tr><th>Rider</th><th>Deliveries</th><th>Trips</th><th>Paid out</th></tr>${R.riders.map(r => `<tr><td>${esc(r.name)}</td><td class="num">${r.deliveries}</td><td class="num"><b>${money(r.trips)}</b></td><td class="num">${money(r.paid)}</td></tr>`).join("")}</table></div>` : `<p class="small muted">None in this period.</p>`}</section></div>`; };
   const go = () => { $("#mCopy").onclick = () => copy(moneyCsv(S.money, from, to), "Copied. Paste it into Excel or Google Sheets.");
     $("#mCsv").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([moneyCsv(S.money, from, to)], { type: "text/csv" })); a.download = "choppool-money-" + from + "-to-" + to + ".csv"; document.body.appendChild(a); a.click(); a.remove(); }; };
@@ -7267,8 +7394,8 @@ function pnlCompute(R, costs, from, to) {
   const r2 = x => Math.round(x * 100) / 100, t = moneyRows(R).tot, m0 = ymOf(from), m1 = ymOf(to), months = [];
   for (let m = m0; ymIdx(m) <= ymIdx(m1); m = ymAdd(m, 1)) months.push(m);
   const rev = { service: r2(t.service || 0), vfee: r2(t.vendor_fee || 0), delivery: r2(t.delivery_in || 0) }; rev.total = r2(rev.service + rev.vfee + rev.delivery);
-  const dir = { trips: r2((t.trips_riders || 0) + (t.trips_apps || 0)), cashback: r2(t.cashback || 0), credits: r2(t.credits || 0), psfees: r2(t.paystack_fees || 0) };
-  dir.total = r2(dir.trips + dir.cashback + dir.credits + dir.psfees);
+  const dir = { trips: r2((t.trips_riders || 0) + (t.trips_apps || 0)), cashback: r2(t.cashback || 0), credits: r2(t.credits || 0), recovered: r2(t.recovered || 0), psfees: r2(t.paystack_fees || 0) };
+  dir.total = r2(dir.trips + dir.cashback + dir.credits - dir.recovered + dir.psfees);
   const opex = {}; let dep = 0;
   costs.forEach(c => {
     if (c.treatment === "expense") { if (c.cost_date >= from && c.cost_date <= to) opex[c.category] = (opex[c.category] || 0) + Number(c.amount); return; }
@@ -7294,7 +7421,7 @@ function pnlPeriod(per, a, b) {
 const fmtMonth = ym => new Date(ym + "-01T00:00:00Z").toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
 function pnlLines(P) {
   const L = [["h", "Revenue"], ["l", "Service fees", P.rev.service], ["l", "ChopPool vendor fee (commission)", P.rev.vfee], ["l", "Delivery charged", P.rev.delivery], ["t", "Total revenue", P.rev.total],
-    ["h", "Direct costs"], ["l", "Trips (riders, Bolt/Yango)", -P.dir.trips], ["l", "Delivery cashback", -P.dir.cashback], ["l", "Credits given", -P.dir.credits], ["l", "Paystack fees", -P.dir.psfees], ["t", "Total direct costs", -P.dir.total],
+    ["h", "Direct costs"], ["l", "Trips (riders, Bolt/Yango)", -P.dir.trips], ["l", "Delivery cashback", -P.dir.cashback], ["l", "Credits given", -P.dir.credits], ["l", "Recovered from vendors", P.dir.recovered], ["l", "Paystack fees", -P.dir.psfees], ["t", "Total direct costs", -P.dir.total],
     ["g", "Gross profit", P.gross], ["h", "Operating expenses"]];
   P.opexRows.forEach(x => L.push(["l", x.cat, -x.amt])); if (!P.opexRows.length) L.push(["e", "No costs in this period"]);
   L.push(["t", "Total operating expenses", -P.opexTotal], ["l", "Depreciation", -P.dep], ["g", "Net profit", P.net]); return L;
@@ -7417,12 +7544,45 @@ function ordersCsv() {
 /* =====================================================================================
    SELLER / KITCHEN VIEW (#kitchen-TOKEN): confirm today, price requests, labels by code
    ===================================================================================== */
+// Update 57: sold out today (before orders), or out of something after orders came in. Customers who already paid for it
+// get a choice (a swap at the same price or less, or their money back); the vendor sees the answer on her packing list.
+function openSoldOut(token, C, packing) {
+  const { K, d } = C; let sold = (C.SH.sold_out || []).map(x => x.item_id + "|" + x.addon);
+  const isOn = (id, a) => sold.includes(id + "|" + (a || ""));
+  const taken = (C.SH.shortages || []).map(x => x.order_id + "|" + x.name);
+  const affected = (dish, addon) => C.pools.filter(p => ["waiting", "collecting", "accepted", "ready"].includes(p.status)).flatMap(p => p.orders)
+    .filter(o => o.paid && !o.collected && o.item_name === dish && (!addon || (o.addons || []).some(a => a.name === addon)) && !taken.includes(o.id + "|" + (addon || dish)));
+  const row = (i, a) => { const on = isOn(i.id, a ? a.name : ""), n = on ? 0 : affected(i.name, a && a.name).length;
+    return `<div class="sorow${a ? " x" : ""}${on ? " on" : ""}"><span class="sotx">${a ? `<span>+ ${esc(a.name)}</span>` : `<b>${esc(i.name)}</b>`}${n ? `<span class="small muted">${n} paid order${n === 1 ? "" : "s"} ${n === 1 ? "has" : "have"} this</span>` : ""}</span>
+      <button type="button" class="ghost" data-so-item="${esc(i.id)}" data-so-add="${esc(a ? a.name : "")}">${on ? "Sold out · undo" : "Sold out"}</button></div>`; };
+  const draw = () => { const st = $("#sheet").scrollTop, was = $("#sheetBg").classList.contains("open"); openSheet(`${sheetHead(packing ? "Out of something?" : "Sold out " + dayLabel(d), "Tap what you've run out of")}
+    <p class="small muted">Customers can't order it for the rest of ${dayLabel(d) === "today" ? "today" : "the day"}. Anyone who already paid for it gets to pick a swap or their money back, and you'll see their answer on your packing list.</p>
+    <div>${(K.menu || []).filter(i => i.active !== false).map(i => row(i) + (i.addons || []).filter(a => !a.off && !a.pending && Number(a.price) > 0).map(a => row(i, a)).join("")).join("") || `<p class="muted">No dishes on your menu.</p>`}</div>
+    <button class="btn wide" data-close>Done</button>`); if (was) $("#sheet").scrollTop = st; };
+  draw();
+  $("#sheet").onclick = async e => {
+    const b = e.target.closest("[data-so-item]"); if (!b || b.disabled) return;
+    const i = K.menu.find(x => x.id === b.dataset.soItem), a = b.dataset.soAdd || "", nm = a || i.name, on = isOn(i.id, a);
+    if (on) { b.disabled = true; try { await api.kitchenSoldOut(token, i.id, a, false, d); sold = sold.filter(x => x !== i.id + "|" + a); toast(nm + " is back on."); draw(); C.draw(); } catch (er) { b.disabled = false; toast(cleanErr(er)); } return; }
+    const n = affected(i.name, a).length;
+    if (!n) { b.disabled = true; try { await api.kitchenSoldOut(token, i.id, a, true, d); sold.push(i.id + "|" + a); toast(nm + " is sold out. Customers can't order it " + dayLabel(d) + "."); draw(); C.draw(); } catch (er) { b.disabled = false; toast(cleanErr(er)); } return; }
+    $("#sheet").onclick = null;
+    openSheet(`${sheetHead("Out of " + nm + "?", n + " paid order" + (n === 1 ? "" : "s") + " " + (n === 1 ? "has" : "have") + " it")}
+      <p>We'll ask ${n === 1 ? "this customer" : "these customers"} to pick ${a ? "another extra" : "another dish"} at the same price or less, or take their money back. If they don't answer in 15 minutes, they get their money back.</p>
+      <p class="small muted">${a ? "What they don't take is not paid to you." : "If a whole meal is cancelled, it's not paid to you."} Their answers show on your packing list.</p>
+      <div class="row" style="justify-content:flex-start;gap:8px"><button class="btn" id="soYes">Yes, I'm out of ${esc(nm)}</button><button class="ghost" data-close>Go back</button></div>`);
+    $("#soYes").addEventListener("click", async ev => { const y = ev.currentTarget; if (y.disabled) return; y.disabled = true;
+      try { const r = await api.kitchenOutOf(token, i.name, a, d); (r && r.ids || []).forEach(id => notifyServer({ order_id: id })); closeSheet();
+        toast(r && r.orders ? "Done. We've asked " + r.orders + " customer" + (r.orders === 1 ? "" : "s") + " to choose. Their answers show here." : nm + " is sold out."); C.draw(); }
+      catch (er) { y.disabled = false; toast(cleanErr(er)); } });
+  };
+}
 async function viewKitchen(token) {
   // Two days can be live at once: today's deliveries, and (after the cut-off) tomorrow's orders coming in.
   const dToday = opsDate(), dNext = orderDate(S.settings);
   let d = dToday, picked = false;
   const draw = async () => {
-    let K, N = null;
+    let K, N = null; const d0 = d, shGet = x => api.kitchenShortages ? api.kitchenShortages(token, x).catch(() => ({ sold_out: [], shortages: [] })) : Promise.resolve({ sold_out: [], shortages: [] }), shP = shGet(d);
     try {
       K = await api.kitchenView(token, d);
       if (dNext !== dToday) {
@@ -7435,6 +7595,16 @@ async function viewKitchen(token) {
       }
       picked = true;
     } catch (e) { $("#view").innerHTML = `<p class="card err">${esc(cleanErr(e))}</p>`; return; }
+    const SH = await (d === d0 ? shP : shGet(d));
+    const shOf = id => (SH.shortages || []).filter(x => x.order_id === id && x.kind !== "other");
+    const shLines = g => g.flatMap(o => shOf(o.id)).map(x => x.status === "waiting" ? `<span class="pkshort w">Out of ${esc(x.name)} · waiting for the customer (${Math.max(1, Math.ceil((Date.parse(x.decide_by) - Date.now()) / 6e4))} min)</span>`
+      : x.status === "swapped" ? `<span class="pkshort ok">Pack ${esc(x.swap_to)} instead of ${esc(x.name)}</span>` : x.credited === "cancelled" ? `<span class="pkshort bad">Cancelled: don't pack</span>` : `<span class="pkshort bad">Don't pack ${esc(x.name)} (refunded)</span>`).join("");
+    // What she actually makes once swaps and refunds are in
+    const effDish = o => { const x = shOf(o.id).find(y => y.kind === "dish" && y.status === "swapped"); return x ? x.swap_to : o.item_name; };
+    const effAddons = o => { const xs = shOf(o.id).filter(y => y.kind === "addon" && y.status !== "waiting"), m = (K.menu || []).find(i => i.name === o.item_name) || {};
+      return (o.addons || []).filter(a => !xs.some(y => y.name === a.name)).concat(xs.filter(y => y.status === "swapped").map(y => ({ name: y.swap_to, price: ((m.addons || []).find(a => a.name === y.swap_to) || {}).price || 0 }))); };
+    const soldNames = (SH.sold_out || []).map(x => { const m = (K.menu || []).find(i => i.id === x.item_id); return m ? (x.addon || dishShort(m.name)) : null; }).filter(Boolean);
+    clearTimeout(S.kshT); if ((SH.shortages || []).some(x => x.status === "waiting")) S.kshT = setTimeout(() => { if (location.hash === "#kitchen-" + token && !$("#sheetBg")?.classList.contains("open")) draw(); }, 45000);
     const other = d === dToday ? dNext : dToday, otherWaiting = N ? N.pools.filter(p => p.status === "waiting").length : 0;
     const dayTabs = dNext !== dToday ? `<div class="chips" role="group" aria-label="Day">${[dToday, dNext].map(x => `<button type="button" class="tog" data-kday="${x}" aria-pressed="${x === d}">${esc(dayLabel(x)[0].toUpperCase() + dayLabel(x).slice(1))}${x !== d && otherWaiting ? ` · ${otherWaiting} waiting` : ""}</button>`).join("")}</div>` : "";
     const k = K.kitchen, used = K.pools.reduce((t, p) => t + p.orders.reduce((a, o) => a + o.qty, 0), 0);
@@ -7483,6 +7653,7 @@ async function viewKitchen(token) {
       ${dayTabs}
       ${termsTop}
       ${nextUp.go === "#cookCard" || (k.paused && !k.open) ? "" : `<section class="card nextup" aria-live="polite"><p>${esc(nextUp.t)}</p>${nextUp.b ? `<button class="btn wide" data-jump="${esc(nextUp.go)}">${esc(nextUp.b)}</button>` : ""}</section>`}
+      ${k.open && K.menu.length ? `<section class="card soldcard row" style="gap:10px;flex-wrap:nowrap"><span class="small">${soldNames.length ? `<strong>Sold out ${dayLabel(d)}:</strong> ${esc(soldNames.join(", "))}` : "Run out of a dish or an extra?"}</span><button type="button" class="ghost" data-soldout style="padding:8px 14px">${soldNames.length ? "Change" : "Sold out"}</button></section>` : ""}
       ${k.open || (closedToday && !waiting.length) ? "" : k.paused ? `<section class="card"><h2>You're not cooking ${dayLabel(d)}</h2><p class="small muted">Customers can't order from you for ${fmtDate(d)}.</p><button class="ghost wide" id="unpause">I'm cooking ${dayLabel(d)} after all</button></section>`
         : `<section class="card" id="cookCard" style="border-color:var(--accent)"><h2>${waiting.length ? "Customers are waiting for you" : "Are you cooking " + dayLabel(d) + "?"}</h2>
           <p>${waiting.length ? waitLine() : "Confirm so people can start ordering from you."}</p>
@@ -7493,8 +7664,8 @@ async function viewKitchen(token) {
       ${(() => { // Make today: what to plate across every building (paid meals), so nobody adds up by hand
         const act = pools.filter(p => ["collecting", "accepted"].includes(p.status)); if (!act.length) return "";
         const t = {}, xt = {}, wait = { n: 0 }; let packs = 0;
-        act.forEach(p => byCode(p.orders.filter(o => !["quote_requested", "quoted"].includes(o.status))).forEach(([, g]) => { if (g.every(o => o.paid)) { packs++; g.forEach(o => { const nm = dishShort(o.item_name); t[nm] = (t[nm] || 0) + o.qty;
-          (o.addons || []).forEach(a => { const k2 = a.name + "|" + Number(a.price || 0); xt[k2] = (xt[k2] || 0) + o.qty * Math.max(1, Number(a.qty) || 1); }); }); } else g.forEach(o => { wait.n += o.qty; }); }));
+        act.forEach(p => byCode(p.orders.filter(o => !["quote_requested", "quoted"].includes(o.status))).forEach(([, g]) => { if (g.every(o => o.paid)) { packs++; g.forEach(o => { if (shOf(o.id).some(x => x.credited === "cancelled")) return; const nm = dishShort(effDish(o)); t[nm] = (t[nm] || 0) + o.qty;
+          effAddons(o).forEach(a => { const k2 = a.name + "|" + Number(a.price || 0); xt[k2] = (xt[k2] || 0) + o.qty * Math.max(1, Number(a.qty) || 1); }); }); } else g.forEach(o => { wait.n += o.qty; }); }));
         // Extras to prepare in total; the price is shown only where the same extra comes at more than one price (Fish at 15 and 20)
         const xNames = Object.keys(xt).map(k2 => k2.split("|")[0]), xList = Object.entries(xt).sort((a, b) => b[1] - a[1]).map(([k2, q]) => { const [nm, pr] = k2.split("|"); return `<span><b class="num">${q}</b> ${esc(nm)}${xNames.filter(x => x === nm).length > 1 ? ` <span class="muted">${esc(moneyS(pr))}</span>` : ""}</span>`; });
         const meals = Object.values(t).reduce((a, b) => a + b, 0); if (!meals && !wait.n) return "";
@@ -7524,13 +7695,14 @@ async function viewKitchen(token) {
           + (g.length > 1 ? `<span class="small muted">Pack together · ${g.reduce((t, o) => t + o.qty, 0)} meals</span>` : "");
         const amt = g => `<span class="pamt num">${money(g.reduce((t, o) => t + (Number(o.quote_price ?? o.unit_price) + Number(o.addons_total || 0)) * o.qty, 0))}</span>`;   // this order's food (dish + extras × plates)
         const packRow = ([c, g]) => packing
-          ? `<button type="button" class="pkrow${ticks.has(c) ? " on" : ""}" data-pack="${esc(c)}" data-pp="${esc(p.id)}" aria-pressed="${ticks.has(c)}"><span class="pkbox" aria-hidden="true">${ticks.has(c) ? ICON.check : ""}</span><span class="lc num">${esc(c)}</span><span class="items">${dishes(g)}${amt(g)}</span></button>`
-          : `<div class="pkrow ro${g.every(o => o.collected) ? " on" : ""}"><span class="lc num">${esc(c)}</span><span class="items">${dishes(g)}${amt(g)}</span>${g.every(o => o.collected) ? `<span class="tick">Collected</span>` : ""}</div>`;
+          ? `<button type="button" class="pkrow${ticks.has(c) ? " on" : ""}" data-pack="${esc(c)}" data-pp="${esc(p.id)}" aria-pressed="${ticks.has(c)}"><span class="pkbox" aria-hidden="true">${ticks.has(c) ? ICON.check : ""}</span><span class="lc num">${esc(c)}</span><span class="items">${dishes(g)}${shLines(g)}${amt(g)}</span></button>`
+          : `<div class="pkrow ro${g.every(o => o.collected) ? " on" : ""}"><span class="lc num">${esc(c)}</span><span class="items">${dishes(g)}${shLines(g)}${amt(g)}</span>${g.every(o => o.collected) ? `<span class="tick">Collected</span>` : ""}</div>`;
         const list = `${packing && paidG.length ? `<div class="pkbar" role="progressbar" aria-valuemin="0" aria-valuemax="${paidG.length}" aria-valuenow="${doneN}"><i style="width:${Math.round(doneN / paidG.length * 100)}%"></i></div><p class="small muted">${doneN} of ${paidG.length} pack${paidG.length === 1 ? "" : "s"} done · label each with its code</p>` : ""}
           <div class="labels">${paidG.map(packRow).join("") || (unpaidG.length ? "" : `<p class="small muted">No meals yet.</p>`)}</div>
-          ${unpaidG.length && p.status !== "delivered" ? `<div class="pkwait"><p class="small"><strong>Not paid yet, don't pack</strong></p>${unpaidG.map(([c, g]) => `<div class="pkrow ro wait"><span class="lc num">${esc(c)}</span><span class="items">${dishes(g)}</span></div>`).join("")}</div>` : ""}`;
+          ${unpaidG.length && p.status !== "delivered" ? `<div class="pkwait"><p class="small"><strong>Not paid yet, don't pack</strong></p>${unpaidG.map(([c, g]) => `<div class="pkrow ro wait"><span class="lc num">${esc(c)}</span><span class="items">${dishes(g)}${shLines(g)}</span></div>`).join("")}</div>` : ""}`;
         return `<article class="card vpool${finished ? " vdone" : ""}" id="pool-${esc(p.id)}"><div class="top"><div><h2>${esc(p.site)}</h2><p class="small muted">${esc(p.drop_point)} · Pool ${p.seq} · ${n} meal${n === 1 ? "" : "s"}</p></div><span class="chip${finished ? " ok" : ""}">${finished ? "Done" : p.status === "waiting" ? "Waiting for you" : esc(VSTATUS[p.status] || STEP_LABEL[p.status] || "")}</span></div>${handInfo(p.status, p.orders)}
           ${finished ? `<details class="vfold"><summary class="small">Show ${groups.length} pack${groups.length === 1 ? "" : "s"}</summary>${list}</details>` : list}
+          ${["collecting", "accepted"].includes(p.status) && paidG.length ? `<button type="button" class="linkbtn" data-soldout="out" style="justify-self:start;font-weight:700">Out of something? Tell customers</button>` : ""}
           <p class="small muted">One sealed bag, labelled ${esc(p.site)}${p.free ? ` · <strong style="color:var(--ok)">free delivery: your runner takes it</strong>` : ""}</p>
           ${food > 0 ? `<div class="sumgrid small"><span>Food paid for</span><b class="num">${money(food)}</b>${Number(p.fee) > 0 ? `<span>ChopPool fee (${Math.round(Number(p.fee_rate) * 1000) / 10}% after ${p.fee_free} meals)</span><b class="num">−${money(p.fee)}</b>` : ""}<span>Due to you</span><b class="num">${money(food - Number(p.fee || 0))}</b></div>` : ""}
           ${runnerHand}${btns}</article>`;
@@ -7555,6 +7727,7 @@ async function viewKitchen(token) {
         : `<section class="card listcta"><div><strong>Get seen by more buildings, free.</strong><p class="small muted">${k.listing_status === "declined" ? "Your last request wasn't approved. You can update it and try again." : "Right now only the building that added you can order from you. Ask ChopPool to show you to every nearby office, hostel and apartment."}</p></div><button class="btn" id="listMe">Ask to be listed</button></section>`)
         : ""}`;
     $("#view").querySelector(".settingsfold")?.addEventListener("toggle", e => { S.kset = e.target.open; });
+    S.kctx = { K, SH, d, draw, pools };
     $("#vDiscAdd")?.addEventListener("click", () => openDiscountSheet(token, null, draw));
     $("#vDiscList")?.addEventListener("click", async e => {
       const ed = e.target.closest("[data-dedit]"); if (ed) return openDiscountSheet(token, { site_id: ed.dataset.dedit, pct: +ed.dataset.dpct, name: ed.dataset.dname }, draw);
@@ -7601,6 +7774,7 @@ async function viewKitchen(token) {
       return;
     }
     const day = e.target.closest("[data-kday]"); if (day) { d = day.dataset.kday; return draw(); }
+    const so = e.target.closest("[data-soldout]"); if (so && S.kctx) return openSoldOut(token, S.kctx, so.dataset.soldout === "out");
     const jump = e.target.closest("[data-jump]");
     if (jump) { const t = jump.dataset.jump && $(jump.dataset.jump); if (t) { t.scrollIntoView({ behavior: "smooth", block: "start" }); const f = t.querySelector("input, button.btn"); setTimeout(() => f?.focus({ preventScroll: true }), 450); } return; }
     const dec = e.target.closest("[data-decline]");

@@ -160,6 +160,10 @@ const hhmm = (d: Date) => ampm(d.toISOString().slice(11, 16));
 async function orderEvents(orderId: string) {
   const { data: o } = await db.from("orders").select("*").eq("id", orderId).single(); if (!o) return;
   const { data: k } = await db.from("kitchens").select("*").eq("id", o.kitchen_id).single();
+  // Update 57: the vendor ran out of something on this order: ask the customer to choose
+  const { data: sh } = await db.from("order_shortages").select("id,name").eq("order_id", o.id).eq("status", "waiting");
+  for (const x of sh || []) if (await once("short:" + x.id))
+    await send(await customerSubs([o]), (k ? k.public_name : "Your vendor") + " ran out of " + x.name, "Choose a swap or get your money back (code " + o.code + "). No answer in 15 minutes = money back.", APP + "/#orders", "order-" + o.id, "shortage");
   if (o.status === "quote_requested" && await once("special:" + o.id))
     await send(await kitchenSubs(o.kitchen_id), "Custom order to price", o.qty + " × " + o.item_name + ": " + o.special_request, APP + "/#kitchen-" + k.token, "special-" + o.id);
   if (o.status === "quoted" && await once("quoted:" + o.id + ":" + o.quote_price))
@@ -191,6 +195,7 @@ async function orderEvents(orderId: string) {
 // Runs every minute (Supabase schedule) and whenever a vendor or team page is open:
 // reminds vendors who haven't confirmed, tells customers when a pool is cancelled, and sends each vendor a cut-off summary.
 async function tick() {
+  try { await db.rpc("shortage_expire"); } catch (_) { /* update 57: no answer in 15 minutes -> money back */ }
   await db.rpc("housekeeping");
   const { data: s } = await db.from("settings").select("*").eq("id", 1).single(); if (!s) return;
   const now = new Date(), today = now.toISOString().slice(0, 10), since = new Date(now.getTime() - 2 * 864e5).toISOString().slice(0, 10);
