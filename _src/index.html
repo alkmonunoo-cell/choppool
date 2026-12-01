@@ -114,11 +114,7 @@ p { margin: 0; }
 .place .eyebrow { display: flex; gap: 4px; align-items: center; }
 .place strong { font-family: var(--font-display); font-size: 19px; font-weight: 700; display: flex; align-items: center; gap: 2px; min-width: 0; }
 #famEyebrow.fam { text-transform: none; letter-spacing: 0; }
-.famwin { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border-radius: 16px; background: var(--accent-soft); color: var(--ink); animation: famIn .28s ease-out both; transition: opacity .2s, transform .2s; }
-.famwin.out { opacity: 0; transform: translateY(-6px); } .famwin-ic { font-size: 22px; line-height: 1; } .famwin > span:nth-child(2) { flex: 1; min-width: 0; }
-.famwin b { display: block; font-size: 14.5px; } .famwin small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
-@keyframes famIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .famwin { animation: none; transition: none; } }
+.wcard .famsaved { margin: 0; font-size: 13px; font-weight: 700; color: #F6B48C; } .wcard .famsaved:empty { display: none; }
 .place strong #placeName { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .place strong svg { flex: none; }
 .iconbtn { background: var(--surface); border: none; box-shadow: var(--shadow); color: var(--ink); width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; padding: 0; flex: none; position: relative; }
@@ -3708,16 +3704,17 @@ const FAM_MS = [20, 50, 100, 200, 500, 1000];
 function renderFam() {
   const el = $("#famEyebrow"); if (!el) return;
   const f = local.get("cp_fam"), n = f && f.site === S.siteId && !S.noSite ? Number(f.members) || 0 : 0;
-  el.textContent = n >= 5 ? "ChopFam · " + n + " ChopPoolers" : "Delivering to"; el.classList.toggle("fam", n >= 5);
+  el.textContent = n >= 5 ? n + " ChopPoolers here" : "Delivering to"; el.classList.toggle("fam", n >= 5);
+  const sv = $("#famSaved"); if (sv) sv.outerHTML = famSavedLine();
   famMilestone(f && Number(f.saved));
 }
+const famSavedLine = () => { const f = local.get("cp_fam"), v = S.user && f && f.uid === S.user.id ? Number(f.saved) || 0 : 0;
+  return `<p class="famsaved" id="famSaved">${v > 0 ? "You've saved " + money(v) + " as a ChopPooler" : ""}</p>`; };
 function famMilestone(saved) {
-  if (!S.user || !(saved > 0) || !$("#hero")) return;
-  const m = FAM_MS.filter(x => saved >= x).pop(), done = Number(local.get("cp_fam_ms_" + S.user.id) || 0);
-  if (!m || m <= done) return;
-  if ($("#famWin")) return;
-  $("#hero").insertAdjacentHTML("beforebegin", `<div class="famwin" id="famWin" role="status"><span class="famwin-ic" aria-hidden="true">🎉</span><span><b>You've saved ${money(saved)} as a ChopPooler</b><small>Delivery cashback from sharing with your ChopFam.</small></span><button class="iconbtn sm" data-famok aria-label="Close">${ICON.close}</button></div>`);
-  $("#famWin [data-famok]").addEventListener("click", () => { local.set("cp_fam_ms_" + S.user.id, m); const w = $("#famWin"); w.classList.add("out"); setTimeout(() => w.remove(), 220); });
+  if (!S.user || !(saved >= 0)) return;
+  const key = "cp_fam_ms_" + S.user.id, m = FAM_MS.filter(x => saved >= x).pop() || 0, done = local.get(key);
+  if (done == null || m <= Number(done)) { if (done == null || m > Number(done)) local.set(key, m); return; }   // first look: savings so far, no celebration
+  local.set(key, m); toast("Nice, you've now saved " + money(saved) + " as a ChopPooler 🎉");
 }
 async function refreshFam(force) {
   if (!api.famStats || S.noSite || !S.siteId) return;
@@ -4858,11 +4855,12 @@ async function renderWallet() {
   const me = meNow(), name = (S.user && S.user.name) || me.name || "", site = siteOf(S.siteId);
   let w = null; if (S.user) { try { [w, S.payments] = await Promise.all([api.wallet(), api.payments().catch(() => [])]); S.balance = Number(w.balance) || 0; S.walletEntries = w.entries || []; } catch (e) {} }
   if (!$("#tabWallet")) return;
+  if (S.user) setTimeout(() => refreshFam(), 0);   // fills "You've saved … as a ChopPooler" (cached 30 min)
   const entries = S.user ? activityList() : [];
   const recent = recentSites().map(id => siteOf(id).name).filter(Boolean);
   el.innerHTML = `
     <button class="prof" id="profBtn">${avatarHtml(name)}<span class="ptx"><b>${esc(name || "Add your name")}</b><small>${esc([fmtPhone(me.phone), site.name].filter(Boolean).join(" · ") || (S.user ? S.user.email : "Guest on this phone"))}</small></span><span class="ed">Edit</span></button>
-    <div class="wcard"><small>ChopPool wallet</small><b class="num">${money(S.user ? S.balance : 0)}</b><p>${S.user ? (w && Number(w.pending) > 0 ? "Coming back: " + money(w.pending) + " once you've got your lunch. " : "") + "Used first at checkout. Credit can't be withdrawn as cash." : "When others join your pool, your share of the trip comes back here."}</p>
+    <div class="wcard"><small>ChopPool wallet</small><b class="num">${money(S.user ? S.balance : 0)}</b>${famSavedLine()}<p>${S.user ? (w && Number(w.pending) > 0 ? "Coming back: " + money(w.pending) + " once you've got your lunch. " : "") + "Used first at checkout. Credit can't be withdrawn as cash." : "When others join your pool, your share of the trip comes back here."}</p>
       ${S.user ? "" : `<button class="btn" id="wSign">Keep my cashback</button>`}</div>
     ${S.user ? `<p class="gtitle">Activity</p><div class="glist">${entries.length ? entries.slice(0, 3).map(txRow).join("") + `<button class="grow seeall" id="txAll">See all transactions</button>` : `<div class="grow"><span class="gtx"><small>No activity yet. Order from a pool to start earning cashback.</small></span></div>`}</div>`
       : `<button class="linkbtn" id="wIn" style="justify-self:center">I already have an account</button>`}

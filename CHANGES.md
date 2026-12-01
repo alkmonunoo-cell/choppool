@@ -2,6 +2,11 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 1 Dec 2026 · ChopFam tidy-up
+- Home header now reads "{n} ChopPoolers here" (one term), above the building name, from 5 people.
+- No more savings card at the top of Home. The wallet card in Account shows "You've saved GHS x as a ChopPooler", and a small toast appears only when a new milestone (GHS 20, 50, 100, 200, 500, 1000) is passed. Savings from before this update never trigger it.
+- No database change.
+
 ## 1 Dec 2026 · ChopPoolers and the ChopFam (update 61)
 - Sign-up: "Excited to have you as part of the ChopFam, {first name} 👋". Sign-up email heading stays "Welcome to ChopPool".
 - Home header: "ChopFam · {n} ChopPoolers" above the building name once 5+ people ordered there in the last 30 days (else "Delivering to").
