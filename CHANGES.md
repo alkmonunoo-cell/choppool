@@ -2,6 +2,11 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 1 Dec 2026 · Past orders by date, tap for details (app only)
+- Past orders are grouped by day ("Today · Tue 1 Dec", "Yesterday · …", then the date). Each row: vendor, dishes, amount (or Cancelled/Refunded), stars if rated; today's cancellations also say why.
+- Tap a past order: the bill (or what happened if cancelled), Rate this lunch / your rating, Order again, Keep my cashback (guests), Report a problem (same day only).
+- Undo: revert the commit.
+
 ## 1 Dec 2026 · Cleaner order cards (app only, no database change)
 - Card shows vendor, dishes, code, progress bar, one status line and only the action needed now (Got my food / Pay / Fix payment, Share while the pool is open, Keep my cashback for guests). "You can change this until …" while changes are allowed, and "Details ›".
 - Tap the card (or Details) for the bill: dishes, food, delivery (full trip), service fee, payment fee, total, wallet used, how it was paid, shared delivery and cashback, meals, delivery time, drop point; Add a plate, Share, Report a problem, Cancel order.

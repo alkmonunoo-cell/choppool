@@ -1138,6 +1138,8 @@ body:not(.on-home) #bell, body:not(.on-home) #theme { display: none; }
 .orow + .orow { border-top: 1px solid var(--line); }
 .orow .vph { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; flex: none; }
 .orow .vph svg { width: 38px; height: 38px; }
+.orow .oend { display: grid; justify-items: end; gap: 2px; flex: none; } .orow .oend b { font-size: 14.5px; } .orow .oend small { font-size: 12px; } .orow .oend .ostars { display: inline-flex; gap: 1px; color: var(--hint); }
+button.orow { cursor: pointer; } .orow small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .orow small.owhy { white-space: normal; color: var(--muted); }
 .orow .otx { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .orow .otx strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .orow .otx small { font-size: 12px; color: var(--muted); line-height: 1.35; }
@@ -4493,8 +4495,10 @@ function openOrderDetails(id) {
   const cb = !v || o.status === "cancelled" ? "" : o.cashback_posted ? money(v) + " cashback added to your wallet."
     : !o.has_account ? money(v) + " cashback is waiting. Create a free account to keep it."
     : !closed ? "About " + money(v) + " comes back to your wallet after orders close." : money(v) + " comes back to your wallet once you've got your lunch.";
-  openSheet(`${sheetHead(esc(k.public_name || "Your order"), "Code " + esc(o.code) + " · " + esc(statusLine(o)))}
-    <div class="ledger odl">
+  const past = splitOrders([o]).past.length > 0, cancelled = o.status === "cancelled";
+  openSheet(`${sheetHead(esc(k.public_name || "Your order"), esc(fmtDate(o.order_date)) + " · code " + esc(o.code) + (cancelled ? "" : past ? (o.received_at || o.status === "collected" ? " · received" : "") : " · " + esc(statusLine(o))))}
+    ${cancelled ? `<div class="note">${esc(statusLine(o))}</div>` : ""}
+    ${cancelled ? "" : `<div class="ledger odl">
       ${dishes}
       ${groupDishes(live).length > 1 ? row("Food", foodT, "sub") : ""}
       ${row("Delivery, full trip" + (meals > 1 ? ` <span class="small muted">(${money(Number(o.max_fee || 0))} a meal)</span>` : ""), delT)}
@@ -4502,38 +4506,44 @@ function openOrderDetails(id) {
       ${psFee ? row("Payment fee", psFee) : ""}
       ${row("<strong>Total</strong>", total + psFee, "tot")}
       ${wal ? row("From your wallet", -wal) : ""}${carried ? row("From an earlier order", -carried) : ""}
-      ${paidNow ? row("Paid by " + (o.pay_via === "paystack" ? "mobile money or card" : o.pay_via === "wallet" ? "wallet" : "mobile money"), paidNow + psFee) : ""}${owed ? row("<strong>Still to pay</strong>", owed, "tot") : ""}
-    </div>
+      ${paidNow ? row(o.pay_via === "paystack" ? "Paid by mobile money or card" : o.pay_via === "wallet" ? "Paid from wallet" : o.pay_via ? "Paid by mobile money" : "Paid", paidNow + psFee) : ""}${owed ? row("<strong>Still to pay</strong>", owed, "tot") : ""}
+    </div>`}
     ${v && o.status !== "cancelled" ? `<div class="note stack" style="gap:4px"><span><strong>Delivery is shared.</strong> You paid the full trip; your share is now <strong>${money(share)} a meal</strong>.</span><span class="small">${esc(cb)}</span></div>` : ""}
-    <div class="ledger odl">
+    ${past ? "" : `<div class="ledger odl">
       <div><span>Your meals</span><strong>${meals}</strong></div>
       <div><span>Lunch arrives</span><strong>around ${fmtTime(S.settings.delivery_time)}</strong></div>
       ${site.drop_point ? `<div><span>Collect at</span><strong>${esc(site.drop_point)}</strong></div>` : ""}
-    </div>
+    </div>`}
     <div class="stack" style="gap:8px">
       ${canAddPlate(o) ? `<button class="btn wide" id="odAdd">${SV('<path d="M12 5v14M5 12h14"/>', 18)} Add a plate</button>` : ""}
-      ${shareablePool(o) ? `<button class="ghost wide" id="odShare">${ICON.share} Share this pool</button>` : ""}
-      ${["paid", "collected"].includes(o.status) && !o.problem && !o.parent_id && (o.status === "collected" || ["delivered", "arriving", "picked_up"].includes(o.pool_status)) ? `<button class="ghost wide" id="odProb">Report a problem</button>` : ""}
+      ${!past && shareablePool(o) ? `<button class="ghost wide" id="odShare">${ICON.share} Share this pool</button>` : ""}
+      ${["paid", "collected"].includes(o.status) && !o.problem && !o.parent_id && o.order_date === today() && (o.status === "collected" || ["delivered", "arriving", "picked_up"].includes(o.pool_status)) ? `<button class="ghost wide" id="odProb">Report a problem</button>` : ""}
+      ${past && !cancelled ? `<button class="${o.my_rating ? "ghost" : "btn"} wide" id="odRate">${o.my_rating ? "Your rating " + starsOf(o.my_rating, 14) + " · edit" : "Rate this lunch ★"}</button>` : ""}
+      ${past && !cancelled && !o.has_account && Number(o.saving) > 0 ? `<button class="ghost wide" data-keepcb>Keep my ${money(o.saving)} cashback</button>` : ""}
+      ${cancelled && o.refund_needed && Number(o.refund_due) > 0 && !o.has_account ? `<button class="ghost wide" data-keepcb>Get ${money(o.refund_due)} in your wallet</button>` : ""}
+      ${cancelled && /^The seller can't/.test(o.cancel_reason || "") && S.menus.some(m => m.id === o.kitchen_id) ? `<button class="ghost wide" id="odStd">Order the standard meal instead</button>` : ""}
+      ${past && (canOrderAgain(o) || (!cancelled && k.id)) ? `<button class="ghost wide" id="odAgain">Order again</button>` : ""}
       ${canCancel(o) ? `<button class="linkbtn" id="odCancel" style="color:var(--danger);justify-self:center">Cancel order</button>` : ""}
     </div>`);
+  $("#odRate")?.addEventListener("click", () => { closeSheet(); openReview(o, o.my_rating || 0); });
+  document.querySelector("#sheet [data-keepcb]")?.addEventListener("click", () => openAccount("Your cashback moves into your new wallet."));
+  $("#odStd")?.addEventListener("click", () => { closeSheet(); openOrder(o.kitchen_id); });
+  $("#odAgain")?.addEventListener("click", () => { closeSheet(); canOrderAgain(o) ? openOrder(o.kitchen_id, { preset: { item_id: o.item_id, qty: o.qty, addons: o.addons || [], site_id: o.site_id } }) : openVendor(o.kitchen_id); });
   $("#odAdd")?.addEventListener("click", () => { closeSheet(); addToOrder(o); });
   $("#odShare")?.addEventListener("click", () => { closeSheet(); sharePool(o.site_id, o.kitchen_id); });
   $("#odProb")?.addEventListener("click", () => { closeSheet(); openProblem(o.id); });
   $("#odCancel")?.addEventListener("click", () => { closeSheet(); openCancel(o.id); });
 }
 function pastRow(o) {
-  const k = menuOf(o.kitchen_id), cancelled = o.status === "cancelled";
-  let end;
-  if (cancelled) end = `<span class="otag">${o.refund_needed || Number(o.refund_due) > 0 || /wallet/.test(statusLine(o)) ? "Refunded" : "Cancelled"}</span>`;
-  else if (o.my_rating) end = `<button class="ostars" data-rate="${esc(o.id)}" aria-label="You rated it ${o.my_rating} stars. Edit">${starsOf(o.my_rating, 12)}</button>`;
-  else end = `<button class="orate" data-rate="${esc(o.id)}">Rate ★</button>`;
-  const extra = cancelled ? `<small>${esc(statusLine(o))}</small>` : "";
-  const cb = cancelled && o.refund_needed && Number(o.refund_due) > 0 && !o.has_account ? `<button class="linkbtn" data-keepcb style="justify-self:start">Get ${money(o.refund_due)} in your wallet</button>` : (!cancelled && savingLine(o) && !o.has_account ? `<button class="linkbtn" data-keepcb style="justify-self:start">Keep ${money(o.saving)} cashback</button>` : "");
-  return `<div class="orow"><span class="vph" style="background:${cancelled ? "var(--surface-2)" : tint(menuIndex(o.kitchen_id))}">${art(dishKind(S.items.find(i => i.kitchen_id === o.kitchen_id && i.name === o.item_name) || o.item_name))}</span>
-    <span class="otx"><strong>${esc(k.public_name || o.item_name)}</strong><small>${fmtDate(o.order_date)} · ${o.qty} × ${esc(o.item_name)}</small>${extra}${cb}
-      ${cancelled && /^The seller can't/.test(o.cancel_reason || "") && S.menus.some(m => m.id === o.kitchen_id) ? `<button class="linkbtn" data-reorder="${esc(o.kitchen_id)}" style="justify-self:start">Order the standard meal instead</button>` : ""}
-      ${canOrderAgain(o) ? `<button class="linkbtn" data-again="${esc(o.id)}" style="justify-self:start">Order again</button>` : !cancelled && k.id ? `<button class="linkbtn" data-vendor="${esc(k.id)}" style="justify-self:start">Order again</button>` : ""}</span>
-    <span class="oend">${end}</span></div>`;
+  const k = menuOf(o.kitchen_id), cancelled = o.status === "cancelled", all = [...(S.mine || []), ...(S.hist || [])];
+  const xs = [o, ...all.filter(c => c.parent_id === o.id && c.status !== "cancelled")].filter(x => x.status !== "cancelled" || x.id === o.id);
+  const dishes = groupDishes(cancelled ? [o] : xs).map(g => g.qty + " × " + g.name).join(", ");
+  const total = cancelled ? 0 : xs.reduce((t, x) => t + orderTotal(x), 0);
+  const refunded = cancelled && (o.refund_needed || Number(o.refund_due) > 0 || /wallet/.test(statusLine(o)));
+  const sub = cancelled ? (refunded ? "Refunded" : "Cancelled") : o.my_rating ? starsOf(o.my_rating, 11) : "";
+  return `<button type="button" class="orow" data-odetail="${esc(o.id)}"><span class="vph" style="background:${cancelled ? "var(--surface-2)" : tint(menuIndex(o.kitchen_id))}">${art(dishKind(S.items.find(i => i.kitchen_id === o.kitchen_id && i.name === o.item_name) || o.item_name))}</span>
+    <span class="otx"><strong>${esc(k.public_name || o.item_name)}</strong><small>${esc(dishes)}</small>${cancelled && o.order_date === today() ? `<small class="owhy">${esc(statusLine(o))}</small>` : ""}</span>
+    <span class="oend"><b class="num${cancelled ? " muted" : ""}">${cancelled ? "" : money(total)}</b><small class="${cancelled ? "muted" : "ostars"}">${sub}</small></span></button>`;
 }
 // Payment we couldn't find, or short: fix the reference, or pay (again / the rest) and send the new reference
 function openFixPayment(o, mode) {
@@ -4648,9 +4658,9 @@ function renderOrders() {
     const ids = new Set(all.map(o => o.id)), t0 = addDays(today(), -92);
     const merged = all.concat((S.hist || []).filter(o => !ids.has(o.id))), pastAll = splitOrders(merged).past.filter(o => o.order_date >= t0);
     past.length = 0; past.push(...pastAll);
-    const byM = {}; past.forEach(o => { const m = o.order_date.slice(0, 7); (byM[m] = byM[m] || []).push(o); });
-    const thisM = today().slice(0, 7);
-    body = Object.keys(byM).map(m => `<p class="ohead">${m === thisM ? "This month" : new Date(m + "-01T00:00:00Z").toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}</p><div class="olist">${byM[m].map(pastRow).join("")}</div>`).join("")
+    const byD = {}; past.forEach(o => { (byD[o.order_date] = byD[o.order_date] || []).push(o); });
+    const yest = addDays(today(), -1), dayLabel = d => (d === today() ? "Today · " : d === yest ? "Yesterday · " : "") + fmtDate(d) + (d.slice(0, 4) !== today().slice(0, 4) ? " " + d.slice(0, 4) : "");
+    body = Object.keys(byD).sort().reverse().map(d => `<p class="ohead">${dayLabel(d)}</p><div class="olist">${byD[d].map(pastRow).join("")}</div>`).join("")
       || `<div class="emptyrow"><span class="eic">${ICON.receipt}</span><div><strong>${S.histBusy ? "Loading your orders…" : "No past orders" + (S.user ? "" : " on this phone")}</strong><p>${S.user ? "Orders from the last 3 months show here." : "Create an account to keep your order history on any phone."}</p></div></div>`;
     if (S.histMore && past.length) body += `<button class="ghost wide" data-histmore style="margin-top:10px">Load more</button>`;
     else if (past.length && S.histLoaded) body += `<p class="small muted center" style="margin-top:10px">Showing the last 3 months</p>`;
