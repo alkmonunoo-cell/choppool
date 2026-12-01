@@ -5,6 +5,9 @@
 // Who calls it (POST JSON { image: "<base64 JPEG>", token?: "<kitchen token>" }):
 //   - a vendor, with her kitchen token (her page, or her setup link)
 //   - the team, signed in (Authorization: Bearer <user JWT>), without a token
+//   - the team's "Check the key" button: { check: true } (signed in). Costs nothing: it only lists models.
+// Each try is saved in menu_scans; an expired/wrong key or no credit is saved as err 'key'/'credit',
+// so the team's dashboard can say so (update 60).
 //
 // Secrets (Supabase › Edge Functions › Secrets), never in the app or in chat:
 //   ANTHROPIC_API_KEY   from console.anthropic.com › API keys
@@ -53,12 +56,12 @@ const price = (v: unknown) => { const x = Math.round(Number(v) * 100) / 100; ret
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return fail("POST only", 405);
-  let body: { image?: string; token?: string };
+  let body: { image?: string; token?: string; check?: boolean };
   try { body = await req.json(); } catch (_) { return fail("Send JSON."); }
   const image = String(body.image || "").replace(/^data:image\/\w+;base64,/, "");
-  if (image.length < 2000) return fail("Add a photo of the menu.");
+  if (!body.check && image.length < 2000) return fail("Add a photo of the menu.");
   if (image.length > 7_000_000) return fail("That photo is too big. Try again, a bit further away.");
-  if (!env("ANTHROPIC_API_KEY")) return fail("Menu photos aren't switched on yet. Type the dishes for now.", 503);
+  if (!env("ANTHROPIC_API_KEY")) return fail(body.check ? "No key yet: add ANTHROPIC_API_KEY in Supabase › Edge Functions › Secrets." : "Menu photos aren't switched on yet. Type the dishes for now.", 503);
 
   // Who is asking
   let who = "", kitchenId: string | null = null, limit = Number(env("MENU_SCANS_PER_DAY", "12"));
@@ -75,8 +78,26 @@ Deno.serve(async (req) => {
     if (!ok) return fail("Only the ChopPool team can do this here.", 403);
     who = "a:" + (user.email || user.id); limit = 60;
   }
+  const errKind = (status: number, j: { error?: { type?: string; message?: string } }) => {
+    const m = String(j?.error?.message || "").toLowerCase(), t = String(j?.error?.type || "");
+    if (status === 401 || status === 403 || t === "authentication_error" || t === "permission_error") return "key";
+    if (/credit balance|billing|purchase credits/.test(m)) return "credit";
+    return "other";
+  };
+  const tell = (err: string) => err === "key" ? "The menu photo key has expired or is wrong. Make a new key in the Claude Console and paste it into Supabase."
+    : err === "credit" ? "The Claude API account is out of credit. Add credit in the Claude Console." : "Couldn't reach the menu reader just now. Try again in a minute.";
+  if (body.check) {
+    if (!who.startsWith("a:")) return fail("Only the ChopPool team can do this.", 403);
+    try {
+      const r = await fetch("https://api.anthropic.com/v1/models?limit=1", { headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01" } });
+      const j = r.ok ? {} : await r.json().catch(() => ({}));
+      const err = r.ok ? null : errKind(r.status, j);
+      await db.from("menu_scans").insert({ who, ok: r.ok, err, kind: "check" });
+      return r.ok ? json({ ok: true }) : json({ ok: false, err, error: tell(err!) });
+    } catch (_) { return json({ ok: false, err: "other", error: tell("other") }); }
+  }
   const since = new Date(Date.now() - 24 * 3600e3).toISOString();
-  const { count } = await db.from("menu_scans").select("id", { count: "exact", head: true }).eq("who", who).gte("created_at", since);
+  const { count } = await db.from("menu_scans").select("id", { count: "exact", head: true }).eq("who", who).eq("kind", "scan").gte("created_at", since);
   if ((count || 0) >= limit) return fail("That's a lot of menu photos today. Type the rest, or try again tomorrow.", 429);
 
   // Read the menu
@@ -95,8 +116,9 @@ Deno.serve(async (req) => {
       }),
     });
     const j = await r.json();
-    if (!r.ok) { console.error("menuscan", r.status, JSON.stringify(j).slice(0, 400)); await db.from("menu_scans").insert({ who, kitchen_id: kitchenId, ok: false });
-      return fail("Couldn't read the menu just now. Try again in a minute.", 502); }
+    if (!r.ok) { console.error("menuscan", r.status, JSON.stringify(j).slice(0, 400)); const err = errKind(r.status, j);
+      await db.from("menu_scans").insert({ who, kitchen_id: kitchenId, ok: false, err });
+      return fail(who.startsWith("a:") ? tell(err) : "Couldn't read the menu just now. Type the dishes for now, or try again later.", 502); }
     out = (j.content || []).find((c: { type: string }) => c.type === "tool_use")?.input || {};
   } catch (e) { console.error("menuscan", e); return fail("Couldn't read the menu just now. Try again in a minute.", 502); }
 

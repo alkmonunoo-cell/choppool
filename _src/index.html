@@ -477,6 +477,7 @@ form > .sheet-foot:last-child, .sheet > .sheet-foot:last-child { margin-bottom: 
 .psbox h3 { margin: 0; font-family: var(--font-display); }
 .momo .logo { width: 42px; height: 42px; border-radius: 12px; background: #FFCC00; color: #1E1B24; display: grid; place-items: center; font-weight: 800; font-size: 12px; flex: none; }
 .note { background: var(--hint-soft); color: var(--ink); border-radius: 16px; padding: 12px 14px; font-size: 14px; }
+.keynote { box-shadow: inset 3px 0 0 var(--danger); }
 .err { color: var(--danger); font-size: 14px; min-height: 1em; }
 
 /* Confirmation */
@@ -1933,6 +1934,8 @@ function makeDemoApi() {
     // Feedback: photos kept on this page as data links in the demo
     async uploadFeedbackPhoto(batch, n, blob) { return await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); }); },
     async notifications(ids) { return []; },
+    async menuKey() { return { until: settings.menu_key_until || null, last: null }; },
+    async menuKeyCheck() { return { ok: true }; },
     async scanMenu(image, token) { await new Promise(r => setTimeout(r, 900));
       return { dishes: [{ name: "Waakye", price: 30, extras: [{ name: "Egg", price: 5 }, { name: "Fish", price: 10 }, { name: "Wele", price: 8 }] }, { name: "Jollof (small)", price: 25, extras: [{ name: "Chicken", price: 15 }] },
         { name: "Jollof (big)", price: 35, extras: [{ name: "Chicken", price: 15 }] }, { name: "Banku and tilapia", price: 60, extras: [] }], unsure: ["Banku and tilapia"], note: "" }; },
@@ -2357,6 +2360,8 @@ function makeSupabaseApi() {
     async myVendorInvites() { const r = await sb.rpc("my_vendor_invites"); return r.error ? [] : r.data || []; },
     vendorRemind: id => rpc("vendor_remind", { p_kitchen: id }),
     scanMenu: (image, token) => msgFn({ image, token: token || undefined }, "menuscan"),   // update 59: read a menu photo
+    async menuKey() { const r = await sb.rpc("admin_menu_key"); return r.error ? null : r.data; },   // update 60
+    menuKeyCheck: () => msgFn({ check: true }, "menuscan"),
     // Update 57: sold out today, and items the vendor didn't have
     async soldOutList(d) { const r = await sb.from("sold_out").select("item_id,addon").eq("order_date", d); return r.error ? [] : r.data || []; },
     kitchenSoldOut: (t, item, addon, on, d) => rpc("kitchen_sold_out", { p_token: t, p_item: item, p_addon: addon || "", p_on: !!on, p_date: d || null }),
@@ -6432,7 +6437,7 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
     })();
     const tile = (label, val, go, cls, sub) => `<button class="dtile ${cls || ""}" ${go ? `data-go="${go}"` : "disabled"}><b class="num">${val}</b><span>${esc(label)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</button>`;
     body.innerHTML = `
-      <section class="stack" style="gap:10px"><h2>Needs you now</h2>
+      <section class="stack" style="gap:10px" id="dashNeeds"><h2>Needs you now</h2><div id="dashKey"></div>
         ${acts.length ? `<div class="dash-grid">${acts.map(a => tile(a[0], a[1], a[2], a[3], a[4])).join("")}</div>` : `<div class="note" style="display:flex;gap:10px;align-items:center">${ICON.check}<span><strong>All clear.</strong> Nothing needs you right now.</span></div>`}</section>
       <section class="stack" style="gap:10px"><h2>${d === today() ? "Today" : fmtDate(d)} at a glance</h2>
         <div class="dash-grid">
@@ -6457,6 +6462,16 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
           ${tile("Wallet balances owed", money(owed), "today:wallets", "", "Money customers hold with ChopPool")}
           <button class="dtile" data-go="team:accounts" id="dashAccts"><b class="num">…</b><span>Customer accounts</span></button>
         </div></section>` : ""}`;
+    // Update 60: the menu photo key (expired, out of credit, or expiring within 3 days)
+    if (isSuper && api.menuKey) api.menuKey().then(K => { const box = $("#dashKey"); if (!box || !K) return;
+      const last = K.last || {}, days = K.until ? Math.round((new Date(K.until + "T12:00:00") - new Date(today() + "T12:00:00")) / 864e5) : null;
+      let msg = "";
+      if (last.ok === false && last.err === "key") msg = "<strong>Menu photos stopped:</strong> the Claude API key has expired or is wrong. Make a new key and paste it into Supabase.";
+      else if (last.ok === false && last.err === "credit") msg = "<strong>Menu photos stopped:</strong> the Claude API account is out of credit. Add credit in the Claude Console.";
+      else if (days != null && days < 0) msg = "<strong>Menu photo key expired</strong> on " + esc(fmtDate(K.until)) + ". Make a new key and paste it into Supabase.";
+      else if (days != null && days <= 3) msg = "<strong>Menu photo key expires " + (days === 0 ? "today" : days === 1 ? "tomorrow" : "in " + days + " days") + "</strong> (" + esc(fmtDate(K.until)) + "). Make a new key and paste it into Supabase.";
+      if (msg) box.innerHTML = `<div class="note keynote" style="display:flex;gap:10px;align-items:flex-start;justify-content:space-between"><span class="small">${msg}</span><button class="ghost" data-go="settings" style="flex:none;padding:6px 12px">Fix</button></div>`;
+    }).catch(() => {});
     if (isSuper && api.moneyShortages && Object.keys(mny.perV).length) api.moneyShortages(d, d).then(X => { const box = $("#dashOwedV"); if (!box) return; let tot = 0;
       box.querySelectorAll("[data-vrow]").forEach(r => { const v = (X.vendors || []).find(z => z.id === r.dataset.vrow), ded = v ? Number(v.deducted || 0) : 0, b = r.querySelector("[data-vamt]"), amt = Number(b.dataset.vamt) - ded; tot += amt;
         if (ded) { r.querySelector("[data-vshort]").textContent = " · didn't have −" + money(ded); b.textContent = money(amt); } });
@@ -6885,11 +6900,17 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
         <div class="note stack" style="gap:6px"><p class="small" id="msgChk" style="margin:0">Checking…</p>
           <div class="inline" style="grid-template-columns:1fr auto auto;align-items:end"><div><label for="msgTo">Send a test code to</label><input id="msgTo" inputmode="tel" placeholder="024 123 4567"></div><button type="button" class="ghost" data-msgtest="whatsapp">WhatsApp</button><button type="button" class="ghost" data-msgtest="sms">SMS</button></div>
           <button type="button" class="linkbtn" id="msgLogBtn" style="justify-self:start">See recent messages</button></div></section>`) : ""}
+      ${isSuper && api.menuKey ? setForm(`<section class="card stack"><h2>Menu photos</h2>
+        <p class="small muted" style="margin:0">"Snap your menu" reads menu photos with a Claude API key (Supabase › Edge Functions › Secrets › ANTHROPIC_API_KEY). Keys last up to 30 days: put the date here and the dashboard reminds you 3 days before.</p>
+        <div><label for="stMk">This key expires on</label><input id="stMk" name="menu_key_until" type="date" value="${esc(s.menu_key_until || "")}" style="max-width:200px"></div>
+        <div class="row" style="justify-content:flex-start;gap:10px;flex-wrap:wrap"><button type="button" class="ghost" id="mkCheck">Check the key</button><span class="small" id="mkState"></span></div></section>`) : ""}
       ${isSuper ? setForm(`<section class="card stack"><h2>Team screens</h2><div><label for="rlIdle">Sign out after this many quiet minutes (5-60)</label><input id="rlIdle" name="admin_idle_min" inputmode="numeric" value="${esc(s.admin_idle_min ?? 15)}"></div>
         <p class="small muted">Everyone on the team is also signed out after 12 hours.</p></section>`) : ""}
       <section class="card stack"><h2>Alerts check</h2><p class="small" id="bellChk">Checking…</p><p class="small muted" style="margin:0">Every alert the app sends is saved for 7 days so customers see it in the bell on any phone. This needs choppool-update.sql version 35 or later and the latest notify function deployed.</p></section>
       <section class="card stack"><h2>Other settings</h2><p class="small muted">Each setting now sits with what it controls.</p>
         <div class="setlinks">${go("riders", "rules", "Delivery pricing", "Riders › Settings")}${go("menus", "rules", "Pool size, vendors near you, ChopPool fee", "Vendors & menus › Settings")}${go("today", "rules", "Got my food timing", "Today › Settings")}${isSuper ? go("team", "payments", "Mobile money accounts", "Team › Payment options") : ""}</div></section>`;
+      if ($("#mkCheck")) $("#mkCheck").addEventListener("click", async () => { const b = $("#mkCheck"); if (b.disabled) return; const stop = busyBtn(b, "Checking…");
+        try { await api.menuKeyCheck(); $("#mkState").innerHTML = `<span class="chip ok">Working</span>`; S.menuKeyBad = false; } catch (er) { $("#mkState").textContent = cleanErr(er); } finally { stop(); } });
       if ($("#msgChk")) {
         api.msgStatus().then(m => { const el = $("#msgChk"); if (!el) return; const on = m.channels || [];
           el.innerHTML = m.demo ? `<span class="chip warn">Demo</span> Nothing is sent in the demo.`
@@ -7330,6 +7351,7 @@ async function adminSubmit(e) {
         Object.assign(patch, { cutoff: cut, delivery_time: lunch, special_cutoff: spec });
         if (has("reminder_time")) { const rt = v("reminder_time"); if (!ok5(rt)) return fail("Enter the reminder time."); if (hm(rt) >= hm(cut)) return fail("The reminder must go out before orders close (" + fmtTime(cut) + ")."); patch.reminder_time = rt; } }
       if (has("phone_signin")) patch.phone_signin = v("phone_signin") === "on";
+      if (has("menu_key_until")) { const mk = v("menu_key_until"); if (mk && !/^\d{4}-\d{2}-\d{2}$/.test(mk)) return fail("Pick the date the key expires."); patch.menu_key_until = mk || null; }
       if (has("msg_first")) { patch.msg_first = v("msg_first") === "sms" ? "sms" : "whatsapp"; patch.wa_ready = !!f.querySelector("[name=wa_ready]").checked; patch.sms_ready = !!f.querySelector("[name=sms_ready]").checked;
         patch.msg_reply = v("msg_reply") || null; const ip = num("invites_per_day"); if (!(Number.isInteger(ip) && ip >= 1 && ip <= 20)) return fail("Invites a day must be from 1 to 20."); patch.invites_per_day = ip; }
       if (has("reports_from")) { const d = v("reports_from"); if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return fail("Pick a date."); patch.reports_from = d || null; }

@@ -2,6 +2,13 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 1 Dec 2026 · Menu photo key reminder (update 60)
+- Admin › Settings › Menu photos: "This key expires on" date and a "Check the key" button (free check, lists models only).
+- Dashboard (owner): a "Needs you now" note 3 days before the key expires, when it has expired, or as soon as a menu photo fails because the key is wrong/expired or the API account is out of credit. "Fix" opens Settings.
+- menuscan function: records why a try failed (key / credit / other), and the team sees a clear message; vendors see "type the dishes for now".
+- Database: menu_scans.kind and .err, settings.menu_key_until, admin_menu_key().
+- Undo: revert the commit; the columns can stay.
+
 ## 1 Dec 2026 · Snap your menu (update 59)
 - Menu editor (vendor page, vendor setup link, Admin › vendor, Admin › new vendor): "Snap your menu" button. A photo of the menu board or price list is read by AI (new `menuscan` server function), and the dishes, prices and extras appear as a checklist. Unclear prices are marked "Check this price"; dishes already on the menu start unticked.
 - Ticked dishes go into the editor (highlighted), and are saved with the normal Save menu, so new paid dishes still wait for the owner's approval. Nothing is saved by the scan itself.
