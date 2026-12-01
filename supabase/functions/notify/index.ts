@@ -116,15 +116,16 @@ async function poolEvents(poolId: string, opened = false, actor: any = null) {
       : "Customers want lunch from you today. Confirm you're cooking by " + hhmm(waitUntil(p, s)) + ".", APP + "/#kitchen-" + k.token, "pool-" + p.id);
   if (p.status === "waiting" && meals) {
     const by = laterDay(p) ? ampm(s.next_day_confirm_by || "08:30") + " on " + dayName(p.order_date) : hhmm(waitUntil(p, s));
-    await vendorWA(k, "newpool:" + p.id, "vendor_new_pool", [k.public_name, site.name, mealsTxt(meals), "Please confirm you're cooking by " + by + "."],
+    await vendorWA(k, "newpool:" + p.id, "vendor_new_pool", [k.public_name, site.name, mealsTxt(meals), by],
       "ChopPool: new lunch pool at " + site.name + ", " + mealsTxt(meals) + " so far. Confirm you're cooking by " + by + ".");
   }
   // The vendor is already cooking (always cooking, or confirmed for the day): the pool opened by itself, so tell them it started
   if (p.status === "collecting" && meals && !(await seen("new_pool:" + p.id)) && await once("auto_start:" + p.id))
     await send(await kitchenSubs(k.id), "New pool at " + site.name, meals + " meal" + (meals > 1 ? "s" : "") + " so far. Orders close at " + ampm(s.cutoff) + "; you'll get the final count then.", APP + "/#kitchen-" + k.token, "pool-" + p.id);
+  // Already cooking that day: just so she knows (nothing to confirm). Its own template: vendor_pool_open.
   if (p.status === "collecting" && meals)
-    await vendorWA(k, "newpool:" + p.id, "vendor_new_pool", [k.public_name, site.name, mealsTxt(meals), "Orders close at " + ampm(s.cutoff) + ", then you'll get the final count."],
-      "ChopPool: new lunch pool at " + site.name + ", " + mealsTxt(meals) + " so far. Orders close at " + ampm(s.cutoff) + ".");
+    await vendorWA(k, "newpool:" + p.id, "vendor_pool_open", [k.public_name, site.name, mealsTxt(meals), ampm(s.cutoff)],
+      "ChopPool: a new lunch pool opened at " + site.name + ", " + mealsTxt(meals) + " so far. Nothing to confirm. Orders close at " + ampm(s.cutoff) + ", then we send the final count.");
   if (opened && p.status === "collecting" && meals && await once("pool_open:" + p.id))
     await send(await cust(), k.public_name + " is cooking", "Your pool at " + site.name + " is open. Share it so delivery gets cheaper.", url, "pool-" + p.id, "confirm");
   const poolSize = Math.max(5, Math.min(Number(k.pool_size || s.max_meals), Number(s.pool_ceiling || 15)));   // the vendor's pool size (update 28)

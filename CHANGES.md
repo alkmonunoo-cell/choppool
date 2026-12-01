@@ -2,6 +2,10 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 1 Dec 2026 · Vendor WhatsApp: heads-up when she's already cooking
+- A vendor who is already cooking that day (always on, or confirmed for the date) now gets the new template `vendor_pool_open`: "a new pool opened, nothing to confirm, orders close at …". Vendors who still need to confirm keep `vendor_new_pool` (its 4th value is now just the confirm-by time).
+- notify function only. Needs the vendor_pool_open template approved in Meta.
+
 ## 1 Dec 2026 · "Upload your menu" for new vendors
 - The menu photo button is now called "Upload your menu" (photo from the camera or the gallery).
 - Invited vendors' setup link (step 2, Your menu) has it too: the dishes, prices and extras fill in the list, then she checks the prices and taps Next. Extras now show under each dish there.
