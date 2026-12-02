@@ -2,6 +2,11 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 2 Dec 2026 · Team screens: a resumed tab signs out on the first tap
+- Phones resume a sleeping browser tab without reloading it, and the first tap used to count as fresh activity before the timer looked, so the team screens stayed usable. Now: on resume (visible, page show, focus) and on any tap, if the quiet time or 12 hours is up, you're signed out and that tap does nothing (no change goes through).
+- Tabs opened before this update still run the old version until they're reloaded once.
+- Test: tests/e2e/idle.js (needs a copy where the demo skips are removed; see the file).
+
 ## 2 Dec 2026 · Team screens: no width jump, sign-out checked straight away
 - The wide team layout is set before the first frame (no narrow-then-wide jump when opening #admin in a browser). Sign-in and single notes stay narrow and centred.
 - Safety sign-out (Settings › Team screens, default 15 quiet minutes; 12 hours max): the last activity is now kept on the phone, so when a browser tab is reopened after the limit you go straight to sign-in, instead of seeing the team screens for a few seconds and then being signed out. Signing in or out resets it. Customer side is not affected.

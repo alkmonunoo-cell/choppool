@@ -5987,10 +5987,22 @@ function adminTimeout() {
   if (!local.get("cp_admin_since")) local.set("cp_admin_since", Date.now());
   S.adminSeen = Date.now(); S.adminWarned = false; local.set("cp_admin_seen", S.adminSeen);
   let saved = 0;
-  const touch = () => { if (location.hash === "#admin") { S.adminSeen = Date.now(); if (S.adminSeen - saved > 15000) { saved = S.adminSeen; local.set("cp_admin_seen", S.adminSeen); } if (S.adminWarned) { S.adminWarned = false; closeSheet(); } } };
-  ["pointerdown", "keydown", "scroll", "touchstart"].forEach(ev => window.addEventListener(ev, touch, { passive: true }));
-  const out = async why => { clearInterval(S.adminTimer); S.adminTimer = null; local.set("cp_admin_since", null); local.set("cp_admin_seen", null); $("#view").innerHTML = ""; closeSheet();
-    try { await api.signOut(); } catch (e) {} S.user = null; toast(why); if (location.hash === "#admin") viewAdmin(); };
+  // Too long since the last activity (or past 12 hours)? Phones resume a sleeping tab without reloading it, and the
+  // first tap used to count as fresh activity before the timer looked. Now that tap signs out instead.
+  const stale = () => { const now = Date.now(), last = Math.max(S.adminSeen, Number(local.get("cp_admin_seen") || 0)), since = Number(local.get("cp_admin_since") || now);
+    return !!S.user && (now - last > idleMs() || now - since > MAX); };
+  const touch = () => { if (location.hash !== "#admin") return; if (stale()) return check();
+    S.adminSeen = Date.now(); if (S.adminSeen - saved > 15000) { saved = S.adminSeen; local.set("cp_admin_seen", S.adminSeen); } if (S.adminWarned) { S.adminWarned = false; closeSheet(); } };
+  S.adminChk = () => check();
+  if (!S.adminLsn) { S.adminLsn = { touch, stale };   // listeners once per page; they use the latest sign-in's checks
+    ["pointerdown", "keydown", "scroll", "touchstart"].forEach(ev => window.addEventListener(ev, () => S.adminLsn.touch(), { passive: true }));
+    // A tap on a stale screen does nothing (no change goes through); it signs out
+    ["click", "submit", "change"].forEach(ev => window.addEventListener(ev, e => { if (location.hash === "#admin" && (S.adminBlocked || (S.adminTimer && S.adminLsn.stale()))) { e.preventDefault(); e.stopImmediatePropagation(); S.adminChk(); } }, true));
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") S.adminChk(); else if (S.adminSeen) local.set("cp_admin_seen", S.adminSeen); });
+    window.addEventListener("pageshow", () => S.adminChk()); window.addEventListener("focus", () => S.adminChk());
+  } else Object.assign(S.adminLsn, { touch, stale });
+  const out = async why => { S.adminBlocked = true; clearInterval(S.adminTimer); S.adminTimer = null; local.set("cp_admin_since", null); local.set("cp_admin_seen", null); $("#view").innerHTML = ""; closeSheet();
+    try { await api.signOut(); } catch (e) {} S.user = null; setTimeout(() => { S.adminBlocked = false; }, 800); toast(why); if (location.hash === "#admin") viewAdmin(); };
   const check = () => {
     if (location.hash !== "#admin" || !S.user) return;
     S.adminSeen = Math.max(S.adminSeen, Number(local.get("cp_admin_seen") || 0));   // another tab may have been in use
@@ -6002,7 +6014,6 @@ function adminTimeout() {
       $("#stayIn").addEventListener("click", () => { S.adminSeen = Date.now(); S.adminWarned = false; closeSheet(); }); }
   };
   S.adminTimer = setInterval(check, 10000);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); else local.set("cp_admin_seen", S.adminSeen); });
 }
 async function viewAdmin() {
   await refreshUser();
