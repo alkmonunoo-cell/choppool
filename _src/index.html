@@ -3711,13 +3711,13 @@ function renderFam() {
   famMilestone();
 }
 const famSavedLine = () => { const f = S.user && local.get("cp_fam"), mine = f && f.uid === S.user.id, m = mine ? Number(f.month) || 0 : 0, l = mine ? Number(f.last_month) || 0 : 0;
-  return `<p class="famsaved" id="famSaved">${m > 0 ? "This month you've saved " + money(m) + " as a ChopPooler" : l > 0 ? "Last month you saved " + money(l) + " as a ChopPooler" : ""}</p>`; };
+  return `<p class="famsaved" id="famSaved">${m > 0 ? "You've saved " + money(m) + " this month as a ChopPooler" : l > 0 ? "You saved " + money(l) + " last month as a ChopPooler" : ""}</p>`; };
 // Once a month (first open of a new month): "Last month you saved GHS x as a ChopPooler". First look just sets the month, no toast.
 function famMilestone() {
   const f = S.user && local.get("cp_fam"); if (!f || f.uid !== S.user.id || !f.month_key) return;
   const key = "cp_fam_mo_" + S.user.id, seen = local.get(key);
   if (seen === f.month_key) return; local.set(key, f.month_key);
-  if (seen && Number(f.last_month) > 0) toast("Last month you saved " + money(f.last_month) + " as a ChopPooler 🎉");
+  if (seen && Number(f.last_month) > 0) toast("You saved " + money(f.last_month) + " last month as a ChopPooler 🎉");
 }
 async function refreshFam(force) {
   if (!api.famStats || S.noSite || !S.siteId) return;
