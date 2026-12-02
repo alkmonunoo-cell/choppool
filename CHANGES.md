@@ -2,6 +2,12 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 2 Dec 2026 · Savings by month (update 62)
+- Wallet card: "This month you've saved GHS x as a ChopPooler"; when nothing yet this month, "Last month you saved GHS x as a ChopPooler"; no line if both are 0.
+- One toast on the first open of a new month: "Last month you saved GHS x as a ChopPooler 🎉". Replaces the lifetime milestone toasts. The first look after this update only records the month (no toast).
+- Database: fam_stats also returns month, last_month, month_key (Accra time); index wallet_entries(user_id, created_at).
+- Next: year-end "Your 2026 with ChopPool" card, before 20 Dec.
+
 ## 1 Dec 2026 · ChopFam tidy-up
 - Home header now reads "{n} ChopPoolers here" (one term), above the building name, from 5 people.
 - No more savings card at the top of Home. The wallet card in Account shows "You've saved GHS x as a ChopPooler", and a small toast appears only when a new milestone (GHS 20, 50, 100, 200, 500, 1000) is passed. Savings from before this update never trigger it.

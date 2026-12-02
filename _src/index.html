@@ -1939,7 +1939,10 @@ function makeDemoApi() {
     async menuKey() { return { until: settings.menu_key_until || null, last: null }; },
     async famStats(site) { const d0 = addDays(orderDate(settings), -30);
       return { members: new Set(orders.filter(o => o.site_id === site && o.order_date >= d0 && ["paid", "collected"].includes(o.status)).map(o => o.user_id || o.phone)).size + (site === "s1" ? 31 : 0),
-        saved: me ? Math.round(ledger.filter(x => x.user_id === me.id && /^Delivery cashback/.test(x.reason)).reduce((t, x) => t + Number(x.amount), 0) * 100) / 100 : null }; },
+        ...(() => { if (!me) return { saved: null, month: null, last_month: null };
+          const cb = ledger.filter(x => x.user_id === me.id && /^Delivery cashback/.test(x.reason)), d = new Date(), mk = d.toISOString().slice(0, 7), lk = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+          const sum = f => Math.round(cb.filter(f).reduce((t, x) => t + Number(x.amount), 0) * 100) / 100;
+          return { saved: sum(() => true), month: sum(x => String(x.created_at).slice(0, 7) === mk), last_month: sum(x => String(x.created_at).slice(0, 7) === lk), month_key: mk }; })() }; },
     async menuKeyCheck() { return { ok: true }; },
     async scanMenu(image, token) { await new Promise(r => setTimeout(r, 900));
       return { dishes: [{ name: "Waakye", price: 30, extras: [{ name: "Egg", price: 5 }, { name: "Fish", price: 10 }, { name: "Wele", price: 8 }] }, { name: "Jollof (small)", price: 25, extras: [{ name: "Chicken", price: 15 }] },
@@ -3700,28 +3703,28 @@ function renderWhen() {
 }
 /* ---------- ChopFam (update 61): a building's ChopPoolers, and a ChopPooler's savings ----------
    One small call, cached on the phone for 30 minutes per building, so Home never waits for it. */
-const FAM_MS = [20, 50, 100, 200, 500, 1000];
 function renderFam() {
   const el = $("#famEyebrow"); if (!el) return;
   const f = local.get("cp_fam"), n = f && f.site === S.siteId && !S.noSite ? Number(f.members) || 0 : 0;
   el.textContent = n >= 5 ? n + " ChopPoolers here" : "Delivering to"; el.classList.toggle("fam", n >= 5);
   const sv = $("#famSaved"); if (sv) sv.outerHTML = famSavedLine();
-  famMilestone(f && Number(f.saved));
+  famMilestone();
 }
-const famSavedLine = () => { const f = local.get("cp_fam"), v = S.user && f && f.uid === S.user.id ? Number(f.saved) || 0 : 0;
-  return `<p class="famsaved" id="famSaved">${v > 0 ? "You've saved " + money(v) + " as a ChopPooler" : ""}</p>`; };
-function famMilestone(saved) {
-  if (!S.user || !(saved >= 0)) return;
-  const key = "cp_fam_ms_" + S.user.id, m = FAM_MS.filter(x => saved >= x).pop() || 0, done = local.get(key);
-  if (done == null || m <= Number(done)) { if (done == null || m > Number(done)) local.set(key, m); return; }   // first look: savings so far, no celebration
-  local.set(key, m); toast("Nice, you've now saved " + money(saved) + " as a ChopPooler 🎉");
+const famSavedLine = () => { const f = S.user && local.get("cp_fam"), mine = f && f.uid === S.user.id, m = mine ? Number(f.month) || 0 : 0, l = mine ? Number(f.last_month) || 0 : 0;
+  return `<p class="famsaved" id="famSaved">${m > 0 ? "This month you've saved " + money(m) + " as a ChopPooler" : l > 0 ? "Last month you saved " + money(l) + " as a ChopPooler" : ""}</p>`; };
+// Once a month (first open of a new month): "Last month you saved GHS x as a ChopPooler". First look just sets the month, no toast.
+function famMilestone() {
+  const f = S.user && local.get("cp_fam"); if (!f || f.uid !== S.user.id || !f.month_key) return;
+  const key = "cp_fam_mo_" + S.user.id, seen = local.get(key);
+  if (seen === f.month_key) return; local.set(key, f.month_key);
+  if (seen && Number(f.last_month) > 0) toast("Last month you saved " + money(f.last_month) + " as a ChopPooler 🎉");
 }
 async function refreshFam(force) {
   if (!api.famStats || S.noSite || !S.siteId) return;
   const f = local.get("cp_fam");
-  if (!force && f && f.site === S.siteId && f.uid === (S.user ? S.user.id : null) && Date.now() - f.at < 30 * 6e4) return;
+  if (!force && f && f.site === S.siteId && f.uid === (S.user ? S.user.id : null) && f.month_key === today().slice(0, 7) && Date.now() - f.at < 30 * 6e4) return;
   const r = await api.famStats(S.siteId).catch(() => null); if (!r) return;
-  local.set("cp_fam", { site: S.siteId, uid: S.user ? S.user.id : null, members: r.members, saved: r.saved, at: Date.now() }); renderFam();
+  local.set("cp_fam", { site: S.siteId, uid: S.user ? S.user.id : null, members: r.members, saved: r.saved, month: r.month, last_month: r.last_month, month_key: r.month_key || today().slice(0, 7), at: Date.now() }); renderFam();
 }
 // Home card delivery figure: the cheapest per-meal price in a live pool here (what you'd pay to join now),
 // or, with no live pool, the nearest vendor's full trip estimate (no per-meal cap: it is shared as people join).
