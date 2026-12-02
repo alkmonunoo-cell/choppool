@@ -2,6 +2,9 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 2 Dec 2026 · Team sign-in: full width on phones
+- The team sign-in card shrank to its content on phones after the width change. It now fills the phone width (max 460px, centred, on larger screens).
+
 ## 2 Dec 2026 · Team screens: a resumed tab signs out on the first tap
 - Phones resume a sleeping browser tab without reloading it, and the first tap used to count as fresh activity before the timer looked, so the team screens stayed usable. Now: on resume (visible, page show, focus) and on any tap, if the quiet time or 12 hours is up, you're signed out and that tap does nothing (no change goes through).
 - Tabs opened before this update still run the old version until they're reloaded once.

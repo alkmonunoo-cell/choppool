@@ -684,7 +684,7 @@ body.xdragging { user-select: none; -webkit-user-select: none; }
 @media (max-width: 720px) { .menuedit { grid-template-columns: 40px 1fr 90px; } .menuedit [data-f="addons"], .menuedit [data-f="icon"] { grid-column: 2 / -1; } }
 /* Admin: wide on laptops, one column on phones */
 body.is-admin .wrap { max-width: 1240px; }
-body.is-admin #view > section.card:only-child { max-width: 460px; margin-inline: auto; }   /* sign-in and notes stay narrow on the wide team layout */
+body.is-admin #view > section.card:only-child { width: 100%; max-width: 460px; margin-inline: auto; box-sizing: border-box; }   /* sign-in and notes stay narrow on the wide team layout */
 .aframe { display: grid; gap: 14px; }
 .asub { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
 .asub:empty { display: none; }
