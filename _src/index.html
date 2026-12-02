@@ -684,6 +684,7 @@ body.xdragging { user-select: none; -webkit-user-select: none; }
 @media (max-width: 720px) { .menuedit { grid-template-columns: 40px 1fr 90px; } .menuedit [data-f="addons"], .menuedit [data-f="icon"] { grid-column: 2 / -1; } }
 /* Admin: wide on laptops, one column on phones */
 body.is-admin .wrap { max-width: 1240px; }
+body.is-admin #view > section.card:only-child { max-width: 460px; margin-inline: auto; }   /* sign-in and notes stay narrow on the wide team layout */
 .aframe { display: grid; gap: 14px; }
 .asub { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
 .asub:empty { display: none; }
@@ -1233,6 +1234,7 @@ a.grow { text-decoration: none; }
 </style>
 </head>
 <body>
+<script>if (location.hash === "#admin") document.body.classList.add("is-admin");</script>
 <div class="wrap" id="app">
   <details class="demo hidden" id="demoBar">
     <summary>Demo · switch view</summary>
@@ -5969,17 +5971,29 @@ function adminAuto() {
     adminRefresh(false);
   }, 60000);
 }
+// Team-screen safety sign-out. The last activity is kept on the phone, so a tab the browser closed or put to sleep
+// is checked the moment it's opened again, before any team data shows (not a few seconds later).
+const adminIdleMs = () => Math.min(60, Math.max(5, Number(S.settings.admin_idle_min || 15))) * 6e4, ADMIN_MAX = 12 * 3600e3;
+function adminExpired() {
+  if (DEMO) return "";
+  const seen = Number(local.get("cp_admin_seen") || 0), since = Number(local.get("cp_admin_since") || 0), now = Date.now();
+  if (since && now - since > ADMIN_MAX) return "Signed out after 12 hours. Sign in again to continue.";
+  if (seen && now - seen > adminIdleMs()) return "Signed out after " + Math.round(adminIdleMs() / 6e4) + " minutes without activity. Sign in again to continue.";
+  return "";
+}
 function adminTimeout() {
   if (DEMO || S.adminTimer) return;
-  const idleMs = () => Math.min(60, Math.max(5, Number(S.settings.admin_idle_min || 15))) * 6e4, MAX = 12 * 3600e3;
+  const idleMs = adminIdleMs, MAX = ADMIN_MAX;
   if (!local.get("cp_admin_since")) local.set("cp_admin_since", Date.now());
-  S.adminSeen = Date.now(); S.adminWarned = false;
-  const touch = () => { if (location.hash === "#admin") { S.adminSeen = Date.now(); if (S.adminWarned) { S.adminWarned = false; closeSheet(); } } };
+  S.adminSeen = Date.now(); S.adminWarned = false; local.set("cp_admin_seen", S.adminSeen);
+  let saved = 0;
+  const touch = () => { if (location.hash === "#admin") { S.adminSeen = Date.now(); if (S.adminSeen - saved > 15000) { saved = S.adminSeen; local.set("cp_admin_seen", S.adminSeen); } if (S.adminWarned) { S.adminWarned = false; closeSheet(); } } };
   ["pointerdown", "keydown", "scroll", "touchstart"].forEach(ev => window.addEventListener(ev, touch, { passive: true }));
-  const out = async why => { clearInterval(S.adminTimer); S.adminTimer = null; local.set("cp_admin_since", null); $("#view").innerHTML = ""; closeSheet();
+  const out = async why => { clearInterval(S.adminTimer); S.adminTimer = null; local.set("cp_admin_since", null); local.set("cp_admin_seen", null); $("#view").innerHTML = ""; closeSheet();
     try { await api.signOut(); } catch (e) {} S.user = null; toast(why); if (location.hash === "#admin") viewAdmin(); };
   const check = () => {
     if (location.hash !== "#admin" || !S.user) return;
+    S.adminSeen = Math.max(S.adminSeen, Number(local.get("cp_admin_seen") || 0));   // another tab may have been in use
     const idle = Date.now() - S.adminSeen, since = Date.now() - Number(local.get("cp_admin_since") || Date.now());
     if (since > MAX) return out("Signed out after 12 hours. Sign in again to continue.");
     if (idle > idleMs()) return out("Signed out after " + Math.round(idleMs() / 6e4) + " minutes without activity.");
@@ -5988,10 +6002,13 @@ function adminTimeout() {
       $("#stayIn").addEventListener("click", () => { S.adminSeen = Date.now(); S.adminWarned = false; closeSheet(); }); }
   };
   S.adminTimer = setInterval(check, 10000);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); else local.set("cp_admin_seen", S.adminSeen); });
 }
 async function viewAdmin() {
   await refreshUser();
+  if (S.user && !DEMO) { const why = adminExpired();
+    if (why) { clearInterval(S.adminTimer); S.adminTimer = null; local.set("cp_admin_since", null); local.set("cp_admin_seen", null);
+      try { await api.signOut(); } catch (e) {} S.user = null; S.role = null; S.admin = null; toast(why); } }
   if (!S.user && !DEMO) {
     let mode = "signin";
     const draw = () => {
@@ -6010,7 +6027,7 @@ async function viewAdmin() {
         if ($("#loginBtn").disabled) return;
         const email = $("#email").value.trim().toLowerCase(), pw = $("#pw").value;
         $("#loginErr").textContent = ""; const done = busyBtn($("#loginBtn"), mode === "signin" ? "Signing in…" : "Creating account…");
-        const ok = () => { local.set("cp_admin_since", Date.now()); viewAdmin(); };
+        const ok = () => { local.set("cp_admin_since", Date.now()); local.set("cp_admin_seen", Date.now()); viewAdmin(); };
         const askCode = () => codeStep(html => { $("#view").innerHTML = `<section class="card"><div class="pagehead"><div class="pagebrand">${LOGO(30)}<p class="brand" style="font-size:18px">ChopPool team</p></div>${themeBtn()}</div><h1>Check your email</h1>${html}</section>`; }, email, true, ok, () => { mode = "signup"; draw(); });
         try { if (mode === "signin") await api.signIn(email, pw); else { const r = await api.signUp(email, pw, ($("#aname")?.value || "").trim()); if (r && r.pending) return askCode(); } ok(); }
         catch (e) { if (e && e.unconfirmed) { try { await api.resendCode(email); } catch (e2) {} return askCode(); } done(); $("#loginErr").textContent = cleanErr(e); }
@@ -6047,7 +6064,7 @@ async function viewAdmin() {
   document.querySelectorAll("[data-atab]").forEach(b => b.addEventListener("click", () => { S.adminTab = b.dataset.atab; renderAdmin(); }));
   $("#aDate").addEventListener("change", e => { S.adminDate = e.target.value; renderAdmin(); });
   $("#aRefresh").addEventListener("click", () => adminRefresh(true));
-  $("#aSignOut").addEventListener("click", async () => { await api.signOut(); S.user = null; S.role = null; S.admin = null; try { await refreshUser(); } catch (e) {} toast("Signed out"); viewAdmin(); });
+  $("#aSignOut").addEventListener("click", async () => { local.set("cp_admin_since", null); local.set("cp_admin_seen", null); await api.signOut(); S.user = null; S.role = null; S.admin = null; try { await refreshUser(); } catch (e) {} toast("Signed out"); viewAdmin(); });
   $("#aBody").addEventListener("click", e => { const g = e.target.closest("[data-goset]"); if (g) { const [t, sb] = g.dataset.goset.split(","); S.adminTab = t; S.adminSub[t] = sb; return renderAdmin(); } adminClick(e); });
   $("#aSub").addEventListener("click", e => { const b = e.target.closest("[data-asub]"); if (!b) return; S.adminSub[S.adminTab] = b.dataset.asub; renderAdmin(true); });
   // Search and sort redraw from what's loaded; open items stay open
@@ -8630,7 +8647,7 @@ async function route() {
     S.pendingJoin = kid; S.tab = "home";
     history.replaceState(null, "", "#order");
   }
-  document.body.classList.remove("is-admin");
+  document.body.classList.toggle("is-admin", h === "admin");   // set before the screen draws, so the width never jumps
   // The browser tab says which page this is
   document.title = h === "rider-signup" ? "Rider sign-up · ChopPool" : h.startsWith("vendor-setup-") || h.startsWith("vclaim-") || h.startsWith("vstart-") || h === "vendor" ? "Vendor · ChopPool" : h.startsWith("kitchen-") ? "Vendor · ChopPool" : h.startsWith("rider-") ? "Rider · ChopPool"
     : h.startsWith("host-") ? "Drop point · ChopPool" : h === "admin" ? "Admin · ChopPool" : "ChopPool · " + TAGLINE;

@@ -2,6 +2,11 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 2 Dec 2026 · Team screens: no width jump, sign-out checked straight away
+- The wide team layout is set before the first frame (no narrow-then-wide jump when opening #admin in a browser). Sign-in and single notes stay narrow and centred.
+- Safety sign-out (Settings › Team screens, default 15 quiet minutes; 12 hours max): the last activity is now kept on the phone, so when a browser tab is reopened after the limit you go straight to sign-in, instead of seeing the team screens for a few seconds and then being signed out. Signing in or out resets it. Customer side is not affected.
+- No database change.
+
 ## 2 Dec 2026 · Savings by month (update 62)
 - Wallet card: "You've saved GHS x this month as a ChopPooler"; when nothing yet this month, "You saved GHS x last month as a ChopPooler"; no line if both are 0.
 - One toast on the first open of a new month: "You saved GHS x last month as a ChopPooler 🎉". Replaces the lifetime milestone toasts. The first look after this update only records the month (no toast).
