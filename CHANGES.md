@@ -2,6 +2,11 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 2 Dec 2026 · New sign-ups per week (update 63)
+- Admin › Team › Customer accounts (owner): bar chart of new sign-ups per week for the last 12 weeks (Monday weeks, Accra time), "N this week · N last week · N in 4 weeks", tap a bar for that week's sign-ups and how many account holders ordered, and a table view.
+- Database: admin_signups_weekly(weeks) (owner only; team emails not counted).
+- Loads only on that page, so the dashboard is no slower.
+
 ## 2 Dec 2026 · Team sign-in: full width on phones
 - The team sign-in card shrank to its content on phones after the width change. It now fills the phone width (max 460px, centred, on larger screens).
 

@@ -684,6 +684,13 @@ body.xdragging { user-select: none; -webkit-user-select: none; }
 @media (max-width: 720px) { .menuedit { grid-template-columns: 40px 1fr 90px; } .menuedit [data-f="addons"], .menuedit [data-f="icon"] { grid-column: 2 / -1; } }
 /* Admin: wide on laptops, one column on phones */
 body.is-admin .wrap { max-width: 1240px; }
+.growth { max-width: 640px; } .growth-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.growth-c { position: relative; } .gr-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.gr-grid { stroke: var(--line); stroke-width: 1; } .gr-ax { fill: var(--muted); font-size: 9.5px; font-family: inherit; }
+.gr-fill { fill: color-mix(in srgb, var(--accent) 55%, var(--surface-2)); transition: fill .15s; } .gr-bar.now .gr-fill, .gr-bar.on .gr-fill { fill: var(--accent); }
+.gr-zero { stroke: var(--line); stroke-width: 1; } .gr-hit { fill: transparent; cursor: pointer; } .gr-bar:focus { outline: none; } .gr-bar:focus-visible .gr-fill { stroke: var(--ink); stroke-width: 1; }
+.gr-tip { position: absolute; pointer-events: none; display: grid; gap: 1px; padding: 6px 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.18); font-size: 12.5px; white-space: nowrap; z-index: 2; }
+.gr-tbl table { width: 100%; border-collapse: collapse; margin-top: 6px; } .gr-tbl th, .gr-tbl td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; } .gr-tbl .num { text-align: right; }
 body.is-admin #view > section.card:only-child { width: 100%; max-width: 460px; margin-inline: auto; box-sizing: border-box; }   /* sign-in and notes stay narrow on the wide team layout */
 .aframe { display: grid; gap: 14px; }
 .asub { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
@@ -1846,6 +1853,11 @@ function makeDemoApi() {
     async setNewPassword(pw) { const u = users.find(x => me && x.id === me.id); if (u) u.pw = pw; return true; },
     async signOut() { me = null; },
     async updateName(name) { if (!me) throw new Error("Sign in first."); me.name = name; const u = users.find(x => x.id === me.id); if (u) u.name = name; return me; },
+    async signupsWeekly(n) { n = n || 12; const mon = d => { const x = new Date(d); x.setUTCHours(0, 0, 0, 0); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x; };
+      const w0 = mon(Date.now()), demoSign = [3, 5, 2, 6, 8, 7, 11, 9, 14, 12, 17, 6];
+      return Array.from({ length: n }, (_, i) => { const w = new Date(w0.getTime() - (n - 1 - i) * 7 * 864e5), k = w.toISOString().slice(0, 10), next = w.getTime() + 7 * 864e5;
+        const real = users.filter(u => u.created_at && Date.parse(u.created_at) >= w.getTime() && Date.parse(u.created_at) < next).length;
+        return { week: k, signups: (demoSign[i + 12 - n] || 0) + real, active: new Set(orders.filter(o => o.user_id && Date.parse(o.created_at) >= w.getTime() && Date.parse(o.created_at) < next && o.status !== "cancelled").map(o => o.user_id)).size }; }); },
     async accountStats() { const since = Date.now() - 30 * 864e5; return { accounts: users.length, active: new Set(orders.filter(o => o.user_id && new Date(o.created_at).getTime() >= since).map(o => o.user_id)).size }; },
     async updateSettings(patch) { Object.assign(settings, patch); },
     async savePayMethod(p) { if (p.is_main) payMethods.forEach(x => { x.is_main = false; }); if (p.id) Object.assign(payMethods.find(x => x.id === p.id), p); else payMethods.push({ id: "pm" + uid(), sort: payMethods.length + 1, created_at: nowIso(), ...p }); },
@@ -2429,6 +2441,7 @@ function makeSupabaseApi() {
     async setNewPassword(pw) { must(await sb.auth.updateUser({ password: pw })); return true; },
     async signOut() { await sb.auth.signOut({ scope: "local" }); },   // this phone and this screen only: the customer side stays signed in
     async updateName(name) { const d = must(await sb.auth.updateUser({ data: { name } })); try { await this.saveProfile({ name }); } catch (e) {} return { id: d.user.id, email: d.user.email, name }; },
+    async signupsWeekly(n) { const r = await sb.rpc("admin_signups_weekly", { p_weeks: n || 12 }); if (r.error && /function|schema cache/i.test(r.error.message)) throw new Error("Run the latest choppool-update.sql (version 63) once to see sign-ups per week."); return must(r) || []; },   // update 63
     async accountStats() { const r = await sb.rpc("admin_account_stats"); if (r.error && /function|schema cache/i.test(r.error.message)) throw new Error("Run update-7.sql in the Supabase SQL Editor once."); return must(r); },
     async savePayMethod(p) {
       const { id, ...f } = p, miss = e => e && /payment_methods|schema cache|relation/i.test(e.message) ? new Error("Run the latest choppool-update.sql in Supabase once, then try again.") : null;
@@ -5981,6 +5994,31 @@ function adminExpired() {
   if (seen && now - seen > adminIdleMs()) return "Signed out after " + Math.round(adminIdleMs() / 6e4) + " minutes without activity. Sign in again to continue.";
   return "";
 }
+// Update 63: new sign-ups per week, last 12 weeks. One series, so no legend; tap or hover a bar for the week's numbers.
+function drawGrowth(W) {
+  const el = $("#growthChart"); if (!el) return; el.removeAttribute("aria-busy");
+  W = (W || []).map(x => ({ week: String(x.week).slice(0, 10), signups: Number(x.signups) || 0, active: Number(x.active) || 0 }));
+  if (!W.length) { el.innerHTML = `<p class="small muted">No sign-ups yet.</p>`; return; }
+  const max = Math.max(4, ...W.map(x => x.signups)), top = Math.ceil(max / 4) * 4, n = W.length, wk = d => fmtDate(d).replace(/^\w+\s/, "");
+  const last = W[n - 1], prev = W[n - 2] || { signups: 0 }, four = W.slice(-4).reduce((t, x) => t + x.signups, 0);
+  $("#growthSum").textContent = last.signups + " this week · " + prev.signups + " last week · " + four + " in 4 weeks";
+  const VW = 320, H = 132, padL = 22, padB = 18, gap = 4, bw = (VW - padL - gap * (n - 1)) / n, y = v => (H - padB) - (v / top) * (H - padB - 6);
+  const grid = [0, top / 2, top].map(v => `<line x1="${padL}" x2="${VW}" y1="${y(v)}" y2="${y(v)}" class="gr-grid"/><text x="${padL - 6}" y="${y(v) + 3.5}" class="gr-ax" text-anchor="end">${v}</text>`).join("");
+  const bars = W.map((x, i) => { const bx = padL + i * (bw + gap), by = y(x.signups), h = Math.max(0, (H - padB) - by), r = Math.min(4, bw / 2, h);
+    const path = h > 0 ? `M${bx},${H - padB} V${by + r} Q${bx},${by} ${bx + r},${by} H${bx + bw - r} Q${bx + bw},${by} ${bx + bw},${by + r} V${H - padB} Z` : "";
+    return `<g class="gr-bar${i === n - 1 ? " now" : ""}" data-gi="${i}" tabindex="0" role="img" aria-label="Week of ${esc(wk(x.week))}: ${x.signups} new sign-ups, ${x.active} ordered"><rect x="${bx - gap / 2}" y="0" width="${bw + gap}" height="${H - padB}" class="gr-hit"/>${path ? `<path d="${path}" class="gr-fill"/>` : `<line x1="${bx}" x2="${bx + bw}" y1="${H - padB - .5}" y2="${H - padB - .5}" class="gr-zero"/>`}</g>`; }).join("");
+  const xl = [0, Math.floor((n - 1) / 2), n - 1].map(i => `<text x="${padL + i * (bw + gap) + bw / 2}" y="${H - 4}" class="gr-ax" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}">${esc(i === n - 1 ? "This week" : wk(W[i].week))}</text>`).join("");
+  el.innerHTML = `<svg viewBox="0 0 ${VW} ${H}" class="gr-svg" role="group" aria-label="New sign-ups per week, last ${n} weeks">${grid}${bars}${xl}</svg><div class="gr-tip" id="grTip" hidden></div>
+    <details class="gr-tbl"><summary class="small muted">Show as a table</summary><table class="small"><tr><th>Week of</th><th class="num">New sign-ups</th><th class="num">Ordered</th></tr>${W.slice().reverse().map(x => `<tr><td>${esc(wk(x.week))}</td><td class="num">${x.signups}</td><td class="num">${x.active}</td></tr>`).join("")}</table></details>
+    <p class="small muted" style="margin:0">Tap a bar for that week. "Ordered" = account holders who ordered that week.</p>`;
+  const tip = $("#grTip"), show = g => { const i = +g.dataset.gi, x = W[i], bx = padL + i * (bw + gap) + bw / 2, box = el.querySelector("svg").getBoundingClientRect(), sc = box.width / VW;
+    el.querySelectorAll(".gr-bar.on").forEach(b => b.classList.remove("on")); g.classList.add("on");
+    tip.innerHTML = `<b>${esc(i === n - 1 ? "This week" : "Week of " + wk(x.week))}</b><span>${x.signups} new sign-up${x.signups === 1 ? "" : "s"}</span><span class="muted">${x.active} ordered</span>`; tip.hidden = false;
+    const tw = tip.offsetWidth, cx = bx * sc, half = (bw * sc) / 2 + 8;   // beside the bar, never on top of it
+    tip.style.left = (cx > box.width / 2 ? Math.max(0, cx - half - tw) : Math.min(box.width - tw, cx + half)) + "px"; tip.style.top = "0px"; };
+  el.querySelectorAll(".gr-bar").forEach(g => { g.addEventListener("pointerenter", () => show(g)); g.addEventListener("click", () => show(g)); g.addEventListener("focus", () => show(g)); });
+  el.addEventListener("pointerleave", () => { tip.hidden = true; el.querySelectorAll(".gr-bar.on").forEach(b => b.classList.remove("on")); });
+}
 function adminTimeout() {
   if (DEMO || S.adminTimer) return;
   const idleMs = adminIdleMs, MAX = ADMIN_MAX;
@@ -7121,6 +7159,8 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
     if (sub === "accounts" && isSuper) {
       body.innerHTML = `<h2>Customer accounts</h2><div class="dash-grid" id="acctTiles"><div class="dtile"><b>&nbsp;</b><span>Customer accounts</span></div></div><p class="small muted">Team members aren't counted. "Active" means they ordered in the last 30 days.</p>`;
       api.accountStats().then(st => { const el = $("#acctTiles"); if (el) el.innerHTML = `<div class="dtile"><b class="num">${st.accounts}</b><span>Customer accounts</span></div><div class="dtile"><b class="num">${st.active}</b><span>Active in the last 30 days</span></div>`; }).catch(e => { const el = $("#acctTiles"); if (el) el.innerHTML = `<p class="err">${esc(cleanErr(e))}</p>`; });
+      body.insertAdjacentHTML("beforeend", `<section class="card stack growth" id="growth" style="gap:10px"><div class="growth-h"><h3 style="margin:0">New sign-ups per week</h3><span class="small muted" id="growthSum"></span></div><div id="growthChart" class="growth-c" aria-busy="true"></div></section>`);
+      if (api.signupsWeekly) api.signupsWeekly(12).then(W => drawGrowth(W)).catch(e => { const el = $("#growthChart"); if (el) el.innerHTML = `<p class="err small">${esc(cleanErr(e))}</p>`; });
     }
   }
 }
