@@ -2,6 +2,12 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 4 Dec 2026 · Vendor terms v2: ChopPool as collection agent (update 64)
+- Vendor terms now include "How the money works": ChopPool collects customer payments on the vendor's behalf as her collection agent; the food money is hers; ChopPool takes off its fee and the cost of items she didn't have (refunded to the customer) and pays the rest; ChopPool doesn't buy or resell food; the vendor is the seller of the food and responsible for it. (For VAT: ChopPool's turnover is its own fees, not the food.)
+- Every vendor on an older version sees "Updated ChopPool terms" on her page and taps Accept once. Her cooking isn't paused for this (only fee changes pause automatic days).
+- When ChopPool takes no fee, the terms say so instead of listing "GHS 0.00" examples.
+- Database: kitchens.terms_v, kitchen_terms_v(token); kitchen_accept_terms records version 2.
+
 ## 2 Dec 2026 · New sign-ups per week (update 63)
 - Admin › Team › Customer accounts (owner): bar chart of new sign-ups per week for the last 12 weeks (Monday weeks, Accra time), "N this week · N last week · N in 4 weeks", tap a bar for that week's sign-ups and how many account holders ordered, and a table view.
 - Database: admin_signups_weekly(weeks) (owner only; team emails not counted).

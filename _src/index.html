@@ -2045,7 +2045,8 @@ function makeDemoApi() {
     async uploadReviewPhoto(orderId, blob) { return await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); }); },
     async vendorSetPhoto(token, itemId, url) { const k = byToken(kitchens, "token", token); const i = items.find(x => x.id === itemId && x.kitchen_id === k.id); if (!i) throw new Error("That dish is not on your menu."); i.photo_url = url; i.photo_status = "pending"; },
     async uploadPhoto(folder, blob) { return await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); }); },
-    async kitchenAcceptTerms(token) { const k = byToken(kitchens, "token", token); k.fee_ack = kRate(k); k.fee_free_ack = kFree(k);
+    async kitchenTermsV(token) { const k = byToken(kitchens, "token", token); return k.terms_v ?? VENDOR_TERMS_V; },
+    async kitchenAcceptTerms(token) { const k = byToken(kitchens, "token", token); k.fee_ack = kRate(k); k.fee_free_ack = kFree(k); k.terms_v = VENDOR_TERMS_V;
       pools.filter(p => p.kitchen_id === k.id && p.status === "waiting").forEach(p => { p.fee_rate = k.fee_ack; p.fee_free = k.fee_free_ack; }); return { rate: k.fee_ack, free: k.fee_free_ack }; },
     async vendorSetCapacity(token, pool, daily, noLimit) { const k = byToken(kitchens, "token", token);
       if (pool != null && (pool < 5 || pool > settings.pool_ceiling)) throw new Error("Meals per pool must be between 5 and " + settings.pool_ceiling + ".");
@@ -2631,6 +2632,7 @@ function makeSupabaseApi() {
       let ep = null; try { const reg = await navigator.serviceWorker?.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); ep = sub ? sub.endpoint : null; } catch (e) {}
       try { return await rpc("request_site", { ...base, p_endpoint: ep }); } catch (e) { if (/function|p_endpoint/i.test(String(e.message || e))) return rpc("request_site", base); throw e; } },
     kitchenAcceptTerms: t => rpc("kitchen_accept_terms", { p_token: t }),
+    async kitchenTermsV(t) { const r = await sb.rpc("kitchen_terms_v", { p_token: t }); return r.error ? null : r.data; },   // update 64
     vendorSetFree: (t, m, min) => rpc("vendor_set_free", { p_token: t, p_m: m, p_min: min }),
     vendorSetCapacity: (t, pool, daily, noLimit) => rpc("vendor_set_capacity", { p_token: t, p_pool: pool, p_daily: daily, p_no_limit: !!noLimit }),
     mergeSites: (from, into) => rpc("admin_merge_sites", { p_from: from, p_into: into }),
@@ -7777,7 +7779,7 @@ async function viewKitchen(token) {
   const dToday = opsDate(), dNext = orderDate(S.settings);
   let d = dToday, picked = false;
   const draw = async () => {
-    let K, N = null; const d0 = d, shGet = x => api.kitchenShortages ? api.kitchenShortages(token, x).catch(() => ({ sold_out: [], shortages: [] })) : Promise.resolve({ sold_out: [], shortages: [] }), shP = shGet(d);
+    let K, N = null; const tvP = api.kitchenTermsV ? api.kitchenTermsV(token).catch(() => null) : Promise.resolve(null), d0 = d, shGet = x => api.kitchenShortages ? api.kitchenShortages(token, x).catch(() => ({ sold_out: [], shortages: [] })) : Promise.resolve({ sold_out: [], shortages: [] }), shP = shGet(d);
     try {
       K = await api.kitchenView(token, d);
       if (dNext !== dToday) {
@@ -7791,6 +7793,7 @@ async function viewKitchen(token) {
       picked = true;
     } catch (e) { $("#view").innerHTML = `<p class="card err">${esc(cleanErr(e))}</p>`; return; }
     const SH = await (d === d0 ? shP : shGet(d));
+    if (K.kitchen) K.kitchen.terms_v = await tvP;
     const shOf = id => (SH.shortages || []).filter(x => x.order_id === id && x.kind !== "other");
     const shLines = g => g.flatMap(o => shOf(o.id)).map(x => x.status === "waiting" ? `<span class="pkshort w">Out of ${esc(x.name)} · waiting for the customer (${Math.max(1, Math.ceil((Date.parse(x.decide_by) - Date.now()) / 6e4))} min)</span>`
       : x.status === "swapped" ? `<span class="pkshort ok">Pack ${esc(x.swap_to)} instead of ${esc(x.name)}</span>` : x.credited === "cancelled" ? `<span class="pkshort bad">Cancelled: don't pack</span>` : `<span class="pkshort bad">Don't pack ${esc(x.name)} (refunded)</span>`).join("");
@@ -7839,7 +7842,7 @@ async function viewKitchen(token) {
               <p class="small muted" style="margin-top:4px">Start from the menu price and add what the extra costs.${o.addons?.length ? " Don't include add-ons; they're added on top." : ""}</p></div>
             <div class="qbtns"><button class="btn">${o.status === "quoted" ? "Update price" : "Send price"}</button><button class="ghost" type="button" data-decline="${esc(o.id)}">Can't do this</button></div></form>`;
     // New fee terms to accept while already cooking: shown up top, not inside the settings fold
-    const termsTop = termsNeed(k) && (k.open || k.paused) ? `<section class="card stack" style="border-color:var(--accent)">${termsBox(k, K.menu)}${(k.auto_days || []).length ? `<p class="small" style="font-weight:600">Your automatic cooking days are paused until you accept the new fee.</p>` : ""}<button class="btn wide" id="acceptTermsOnly">Accept the new terms</button></section>` : "";
+    const termsTop = termsNeed(k) && (k.open || k.paused) ? `<section class="card stack" style="border-color:var(--accent)">${termsBox(k, K.menu)}${feeNeed(k) && (k.auto_days || []).length ? `<p class="small" style="font-weight:600">Your automatic cooking days are paused until you accept the new terms.</p>` : ""}<button class="btn wide" id="acceptTermsOnly">Accept the new terms</button></section>` : "";
     const settingsHtml = `${autoCard(k, d)}${poolCard(k)}${freeCard(k)}`;
     $("#view").innerHTML = `
       <header class="topzone pagetop"><div class="pagehead"><div class="pagebrand">${LOGO(30)}<p class="brand" style="font-size:18px">ChopPool vendor</p></div><span class="hbtns">${alertBtn("vendor")}${fbBtn("vendor")}${themeBtn()}</span></div><h1>${esc(k.name)}</h1>
@@ -7852,7 +7855,7 @@ async function viewKitchen(token) {
       ${k.open || (closedToday && !waiting.length) ? "" : k.paused ? `<section class="card"><h2>You're not cooking ${dayLabel(d)}</h2><p class="small muted">Customers can't order from you for ${fmtDate(d)}.</p><button class="ghost wide" id="unpause">I'm cooking ${dayLabel(d)} after all</button></section>`
         : `<section class="card" id="cookCard" style="border-color:var(--accent)"><h2>${waiting.length ? "Customers are waiting for you" : "Are you cooking " + dayLabel(d) + "?"}</h2>
           <p>${waiting.length ? waitLine() : "Confirm so people can start ordering from you."}</p>
-          ${termsNeed(k) ? termsBox(k, K.menu) + ((k.auto_days || []).length ? `<p class="small" style="font-weight:600">Your automatic cooking days are paused until you accept the new fee.</p>` : "") : ""}
+          ${termsNeed(k) ? termsBox(k, K.menu) + (feeNeed(k) && (k.auto_days || []).length ? `<p class="small" style="font-weight:600">Your automatic cooking days are paused until you accept the new terms.</p>` : "") : ""}
           ${termsNeed(k) ? `<button class="btn wide" id="acceptTerms">Accept terms and confirm I'm cooking ${dayLabel(d)}</button>` : `${Number(k.fee_rate) > 0 ? `<p class="small muted">${esc(termsLine(k))}</p>` : ""}<button class="btn wide" id="openDay">Yes, I'm cooking ${dayLabel(d)}</button>`}
           ${waiting.length ? `<button class="linkbtn" id="skipDay" style="justify-self:center;color:var(--danger)">Not cooking ${dayLabel(d)}? Let customers know</button>` : ""}</section>`}
       ${specials.length ? `<section class="card stack" id="specials"><div class="top"><h2>Custom orders</h2><span class="chip warn">Price by ${fmtTime(priceBy)}</span></div><p class="small muted">The customer pays after you price it. Requests not priced in time are cancelled.</p>${specials.map(quoteForm).join("")}</section>` : ""}
@@ -8044,13 +8047,17 @@ function feeBox(k, isSuper) {
 }
 document.addEventListener("change", e => { const c = e.target.closest && e.target.closest('[data-feebox] [data-f="fee_own"]'); if (!c) return;
   const b = c.closest("[data-feebox]"); b.querySelector("[data-feeown]").hidden = !c.checked; b.querySelector("[data-feedflt]").hidden = c.checked; });
-const termsNeed = k => Number(k.fee_rate) > Number(k.fee_ack || 0) || Number(k.fee_free) < Number(k.fee_free_ack ?? 5);
+// Version 2 (update 64): ChopPool collects customer payments as the vendor's collection agent. Vendors on an older version accept again.
+const VENDOR_TERMS_V = 2;
+const feeNeed = k => Number(k.fee_rate) > Number(k.fee_ack || 0) || Number(k.fee_free) < Number(k.fee_free_ack ?? 5);
+const termsNeed = k => feeNeed(k) || (k.terms_v != null && Number(k.terms_v) < VENDOR_TERMS_V);
 const termsLine = k => "ChopPool fee: the first " + k.fee_free + " meals in each pool are free, then " + pct(k.fee_rate) + " of each meal.";
 function termsBox(k, menu) {
   const ex = (menu || []).slice().sort((a, b) => b.price - a.price).slice(0, 4);
-  return `<div class="vbanner o" style="display:grid;gap:8px"><span><b>${Number(k.fee_ack) > 0 || Number(k.fee_free_ack ?? 5) !== 5 ? "New ChopPool fee terms" : "ChopPool fee terms"}</b></span>
-    <span>The first <b>${k.fee_free} meals</b> in every pool are free. After that, ChopPool takes <b>${pct(k.fee_rate)}</b> of each meal (food and paid extras, not delivery). It's taken off before you're paid.</span>
-    ${ex.length ? `<span class="small">${ex.map(i => esc(i.name) + " " + money(i.price) + " → " + money(Math.round(i.price * k.fee_rate * 100) / 100) + " a meal after the " + ordinal(k.fee_free)).join("<br>")}</span>` : ""}
+  return `<div class="vbanner o" style="display:grid;gap:8px"><span><b>${feeNeed(k) ? (Number(k.fee_ack) > 0 || Number(k.fee_free_ack ?? 5) !== 5 ? "New ChopPool fee terms" : "ChopPool fee terms") : "Updated ChopPool terms"}</b></span>
+    ${Number(k.fee_rate) > 0 ? `<span>The first <b>${k.fee_free} meals</b> in every pool are free. After that, ChopPool takes <b>${pct(k.fee_rate)}</b> of each meal (food and paid extras, not delivery). It's taken off before you're paid.</span>` : `<span>ChopPool takes <b>no fee</b> on your meals right now.</span>`}
+    ${ex.length && Number(k.fee_rate) > 0 ? `<span class="small">${ex.map(i => esc(i.name) + " " + money(i.price) + " → " + money(Math.round(i.price * k.fee_rate * 100) / 100) + " a meal after the " + ordinal(k.fee_free)).join("<br>")}</span>` : ""}
+    <span><b>How the money works.</b> ChopPool collects payment from customers on your behalf, as your collection agent. The food money is yours: ChopPool takes off its fee and the cost of any items you didn't have (refunded to the customer), then pays you the rest. ChopPool doesn't buy or resell your food. You are the seller of the food and responsible for it.</span>
     <span class="small">Pools you've already confirmed keep the terms they started with.</span></div>`;
 }
 const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" })[n % 10] || "th");
