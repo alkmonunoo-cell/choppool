@@ -2,6 +2,12 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 6 Dec 2026 · Wallet balances by day, and "Your 2026 with ChopPool" (update 65)
+- Admin › Wallets (owner): "Wallet balances for a day" with a date picker and Download balances. CSV: Day, Name, Email, Phone, Opening balance, Added, Used, Closing balance, plus "Total owed to customers". Worked out from wallet history, so any past day is exact.
+- Nightly file: the backup function answers {"kind":"wallets","day"} with the same CSV; the Google Apps Script (supabase/backup-apps-script.gs) saves yesterday's file at ~00:30 Accra in Drive › "ChopPool wallet balances" and emails if it fails. Albert: paste the new script, run setup once.
+- Home: "Your 2026 with ChopPool" card (signed-in customers who ordered that year), 20 Dec to 10 Jan, below the pools (not a banner): saved on delivery, meals, pools joined, favourite vendor and go-to dish, Share button. Closes for good with the X. Loaded when the phone is idle and cached, so Home is no slower.
+- Database: wallet_balances_on(day) (service key only), admin_wallet_balances(day) (owner), my_year(year) (signed-in).
+
 ## 4 Dec 2026 · Vendor terms v2: ChopPool as collection agent (update 64)
 - Vendor terms now include "How the money works": ChopPool collects customer payments on the vendor's behalf as her collection agent; the food money is hers; ChopPool takes off its fee and the cost of items she didn't have (refunded to the customer) and pays the rest; ChopPool doesn't buy or resell food; the vendor is the seller of the food and responsible for it. (For VAT: ChopPool's turnover is its own fees, not the food.)
 - Every vendor on an older version sees "Updated ChopPool terms" on her page and taps Accept once. Her cooking isn't paused for this (only fee changes pause automatic days).

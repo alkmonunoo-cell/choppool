@@ -114,6 +114,13 @@ p { margin: 0; }
 .place .eyebrow { display: flex; gap: 4px; align-items: center; }
 .place strong { font-family: var(--font-display); font-size: 19px; font-weight: 700; display: flex; align-items: center; gap: 2px; min-width: 0; }
 #famEyebrow.fam { text-transform: none; letter-spacing: 0; }
+.yearcard { display: grid; gap: 12px; padding: 16px; border-radius: 20px; background: var(--accent-soft); color: var(--ink); animation: famIn .28s ease-out both; transition: opacity .2s, transform .2s; }
+.yearcard.out { opacity: 0; transform: translateY(-6px); } .yc-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.yc-h small { display: block; font-size: 13px; font-weight: 700; color: var(--accent); } .yc-h b { display: block; font-family: var(--font-display); font-size: 20px; line-height: 1.2; margin-top: 2px; }
+.yc-g { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .yst { background: var(--surface); border-radius: 14px; padding: 10px 12px; display: grid; } .yst b { font-family: var(--font-display); font-size: 24px; } .yst span { font-size: 13px; color: var(--muted); }
+.yc-f { margin: 0; font-size: 14px; line-height: 1.5; }
+@keyframes famIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .yearcard { animation: none; transition: none; } }
 .wcard .famsaved { margin: 0; font-size: 13px; font-weight: 700; color: #F6B48C; } .wcard .famsaved:empty { display: none; }
 .place strong #placeName { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .place strong svg { flex: none; }
@@ -1951,6 +1958,17 @@ function makeDemoApi() {
     async uploadFeedbackPhoto(batch, n, blob) { return await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); }); },
     async notifications(ids) { return []; },
     async menuKey() { return { until: settings.menu_key_until || null, last: null }; },
+    async walletBalances(day) { const d0 = Date.parse(day + "T00:00:00Z"), d1 = d0 + 864e5, by = {};
+      ledger.forEach(e => { const t = Date.parse(e.created_at || nowIso()); if (t >= d1) return; const w = by[e.user_id] || (by[e.user_id] = { opening: 0, added: 0, used: 0, closing: 0 }), a = Number(e.amount);
+        if (t < d0) w.opening += a; else if (a > 0) w.added += a; else w.used -= a; w.closing += a; });
+      const r2 = v => Math.round(v * 100) / 100, rows = Object.entries(by).map(([id, w]) => { const u = users.find(x => x.id === id) || {};
+        return { user_id: id, name: u.name || "", email: u.email || "", phone: u.phone || "", opening: r2(w.opening), added: r2(w.added), used: r2(w.used), closing: r2(w.closing) }; });
+      return { day, rows, total: r2(rows.reduce((t, x) => t + x.closing, 0)) }; },
+    async myYear(y) { if (!me) return null; const os = orders.filter(o => o.user_id === me.id && ["paid", "collected"].includes(o.status) && String(o.order_date).slice(0, 4) === String(y));
+      const byK = {}, byD = {}; os.forEach(o => { byK[o.kitchen_id] = (byK[o.kitchen_id] || 0) + o.qty; byD[o.item_name] = (byD[o.item_name] || 0) + o.qty; });
+      const top = Object.entries(byK).sort((a, b) => b[1] - a[1])[0], dish = Object.entries(byD).sort((a, b) => b[1] - a[1])[0];
+      return { year: y, meals: os.reduce((t, o) => t + o.qty, 0), pools: new Set(os.map(o => o.pool_id)).size, vendor: top ? (kitchens.find(k => k.id === top[0]) || {}).public_name : null, vendor_meals: top ? top[1] : 0, dish: dish ? dish[0] : null,
+        saved: Math.round(ledger.filter(x => x.user_id === me.id && /^Delivery cashback/.test(x.reason) && String(x.created_at).slice(0, 4) === String(y)).reduce((t, x) => t + Number(x.amount), 0) * 100) / 100 }; },
     async famStats(site) { const d0 = addDays(orderDate(settings), -30);
       return { members: new Set(orders.filter(o => o.site_id === site && o.order_date >= d0 && ["paid", "collected"].includes(o.status)).map(o => o.user_id || o.phone)).size + (site === "s1" ? 31 : 0),
         ...(() => { if (!me) return { saved: null, month: null, last_month: null };
@@ -2385,6 +2403,8 @@ function makeSupabaseApi() {
     scanMenu: (image, token) => msgFn({ image, token: token || undefined }, "menuscan"),   // update 59: read a menu photo
     async menuKey() { const r = await sb.rpc("admin_menu_key"); return r.error ? null : r.data; },   // update 60
     async famStats(site) { const r = await sb.rpc("fam_stats", { p_site: site }); return r.error ? null : r.data; },   // update 61
+    async walletBalances(day) { const r = await sb.rpc("admin_wallet_balances", { p_day: day }); if (r.error && /function|schema cache/i.test(r.error.message)) throw new Error("Run the latest choppool-update.sql (version 65) once to download wallet balances."); return must(r); },   // update 65
+    async myYear(y) { const r = await sb.rpc("my_year", { p_year: y }); return r.error ? null : r.data; },
     menuKeyCheck: () => msgFn({ check: true }, "menuscan"),
     // Update 57: sold out today, and items the vendor didn't have
     async soldOutList(d) { const r = await sb.from("sold_out").select("item_id,addon").eq("order_date", d); return r.error ? [] : r.data || []; },
@@ -3309,6 +3329,7 @@ async function viewOrder() {
     <section id="tabHome" class="stack">
       <section class="hero" id="hero"></section>
       <div class="hsec" id="secPools"><div class="sechead"><h2 id="poolsTitle">Active pools</h2><span class="sr">${locChip()}</span></div><section id="pools" class="stack" style="gap:10px"></section></div>
+      <div id="yearCard"></div>
       <div class="hsec" id="secNear"><div class="sechead"><h2>Vendors near you</h2><span class="sr">${locChip()}<button class="linkbtn" data-seeall>See all</button></span></div><div class="vgrid" id="nearGrid"></div></div>
     </section>
     <section id="tabKitchens" class="stack hidden">
@@ -3718,6 +3739,27 @@ function renderWhen() {
   if ($("#placeName")) $("#placeName").textContent = S.noSite ? "Choose your building" : site.name || "Choose your building";
   renderFam(); renderHero();
 }
+/* ---------- "Your 2026 with ChopPool" (update 65): signed-in customers, 20 Dec to 10 Jan, once they've ordered that year.
+   Below the pools (not a banner), closes for good with the X; one small call, cached on the phone. */
+function yearWindow() { const d = today(), y = +d.slice(0, 4), md = d.slice(5); return md >= "12-20" ? y : md <= "01-10" ? y - 1 : null; }
+async function renderYear() {
+  const box = $("#yearCard"), y = yearWindow(); if (!box) return;
+  if (!y || !S.user || !api.myYear || local.get("cp_year_x_" + S.user.id + "_" + y)) { box.innerHTML = ""; return; }
+  const key = "cp_year_" + S.user.id + "_" + y; let Y = local.get(key);
+  if (!Y || Date.now() - (Y._at || 0) > 6 * 3600e3) { Y = await api.myYear(y).catch(() => null); if (!Y) return; Y._at = Date.now(); local.set(key, Y); }
+  if (!(Number(Y.meals) > 0)) { box.innerHTML = ""; return; }
+  const st = (n, l) => `<div class="yst"><b class="num">${n}</b><span>${l}</span></div>`;
+  box.innerHTML = `<section class="yearcard" aria-label="Your ${y} with ChopPool"><div class="yc-h"><span><small>Your ${y} with ChopPool</small><b>${Number(Y.saved) > 0 ? "You saved " + money(Y.saved) + " as a ChopPooler" : "Thanks for being a ChopPooler"}</b></span><button class="iconbtn sm" id="ycX" aria-label="Close">${ICON.close}</button></div>
+    <div class="yc-g">${st(Y.meals, "meal" + (Y.meals == 1 ? "" : "s"))}${st(Y.pools, "pool" + (Y.pools == 1 ? "" : "s") + " joined")}</div>
+    ${Y.vendor ? `<p class="yc-f">Favourite vendor: <b>${esc(Y.vendor)}</b>${Number(Y.vendor_meals) > 1 ? " · " + Y.vendor_meals + " meals" : ""}${Y.dish ? `<br>Go-to dish: <b>${esc(Y.dish)}</b>` : ""}</p>` : ""}
+    <button class="btn wide" id="ycShare">Share my ${y}</button></section>`;
+  $("#ycX").addEventListener("click", () => { local.set("cp_year_x_" + S.user.id + "_" + y, 1); const c = box.firstElementChild; c.classList.add("out"); setTimeout(() => { box.innerHTML = ""; }, 220); });
+  $("#ycShare").addEventListener("click", async () => {
+    const text = "My " + y + " with ChopPool: " + Y.meals + " meal" + (Y.meals == 1 ? "" : "s") + ", " + Y.pools + " pool" + (Y.pools == 1 ? "" : "s") + (Number(Y.saved) > 0 ? ", " + money(Y.saved) + " saved on delivery" : "") + (Y.vendor ? ". Favourite vendor: " + Y.vendor : "") + ". Order lunch with your building and pay less.";
+    const url = (CONFIG.PUBLIC_URL || location.origin) + "/";
+    try { if (navigator.share) await navigator.share({ title: "My " + y + " with ChopPool", text, url }); else { await navigator.clipboard.writeText(text + " " + url); toast("Copied. Paste it on WhatsApp or anywhere."); } } catch (e) {}
+  });
+}
 /* ---------- ChopFam (update 61): a building's ChopPoolers, and a ChopPooler's savings ----------
    One small call, cached on the phone for 30 minutes per building, so Home never waits for it. */
 function renderFam() {
@@ -3905,7 +3947,7 @@ async function refreshBoard() {
   if (!S.bootSaved || Math.random() < 0.2) { S.bootSaved = true; saveBoot(); }
   if ($("#pools")) { renderPools(); renderHero(); }
   announceActivity();
-  if (window.requestIdleCallback) requestIdleCallback(() => refreshFam()); else setTimeout(() => refreshFam(), 600);
+  if (window.requestIdleCallback) requestIdleCallback(() => { refreshFam(); renderYear(); }); else setTimeout(() => { refreshFam(); renderYear(); }, 600);
 }
 const activeHere = k => S.board.pools.some(p => p.site_id === S.siteId && p.kitchen_id === k.id && ["collecting", "waiting"].includes(p.status) && p.meals > 0);
 const NEAR_KITCHEN_M = 10000;
@@ -6690,6 +6732,10 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
           <p class="small muted" style="margin:0">Use <strong>Was already credited</strong> when you already gave the customer cashback or credit for it: your profit gets it back from the vendor.</p>
           <p class="small err" data-err></p><button class="btn" style="justify-self:start">Record</button></form></div>
       <h2>Wallets</h2>
+      ${isOwner && api.walletBalances ? `<div class="card stack" style="gap:8px;margin-bottom:12px"><strong>Wallet balances for a day</strong>
+        <p class="small muted" style="margin:0">Every customer's wallet at the end of the day: opening, added, used and closing balance, with the total owed to customers. A file for each day also saves to your Google Drive every night, if the backup script is set up.</p>
+        <div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap"><input type="date" id="wbDay" value="${esc(addDays(today(), -1))}" max="${esc(today())}" aria-label="Day" style="max-width:180px"><button class="ghost" id="wbGo" type="button">Download balances</button></div>
+        <p class="small" id="wbState" style="margin:0"></p></div>` : ""}
       ${(A.wallets || []).length ? `<input type="search" id="wSearch" placeholder="Search name, email or phone" aria-label="Search wallets" value="${esc(S.wq || "")}" style="margin-bottom:10px">
         <div class="table-wrap"><table id="wTable"><tr><th>Customer</th><th>Phone</th><th>Balance</th></tr>${A.wallets.map(w => `<tr${isOwner ? ` class="wrow" data-wallet="${esc(w.user_id)}" tabindex="0" role="button" aria-label="Adjust ${esc(w.name || w.email || "")} wallet"` : ""} data-wq="${esc([w.name, w.email, w.phone, String(w.phone || "").replace(/\D/g, "")].join(" ").toLowerCase())}"><td>${esc(w.name || "")} <span class="muted small">${esc(w.email || "")}</span></td><td class="num">${esc(fmtPhone(w.phone || ""))}</td><td class="num">${money(w.balance)}${isOwner ? ' <span class="muted">›</span>' : ""}</td></tr>`).join("")}</table></div>
         ${isOwner ? `<p class="small muted">Tap a customer to add or take back wallet credit.</p>` : ""}`
@@ -7201,6 +7247,7 @@ function askRenameOrders(dishes) {
     catch (er) { done(); $("#rnErr").textContent = cleanErr(er); } });
 }
 // Wallets (owner): search the list; tap a customer to adjust their wallet in a pop-up
+document.addEventListener("click", e => { if (e.target.closest && e.target.closest("#wbGo")) downloadWalletDay(); });
 document.addEventListener("input", e => { if (e.target.id !== "wSearch") return; S.wq = e.target.value; const q = S.wq.trim().toLowerCase();
   document.querySelectorAll("#wTable tr[data-wq]").forEach(r => r.classList.toggle("hidden", !!q && !q.split(/\s+/).every(w => r.dataset.wq.includes(w)))); });
 function openWalletAdjust(id) {
@@ -7544,6 +7591,21 @@ function moneyRows(R) {
     profit: Math.round((n("service") + n("vendor_fee") + n("delivery_in") - n("trips_riders") - n("trips_apps") - n("cashback") - n("credits") + n("recovered") - n("paystack_fees")) * 100) / 100 }; });
   const tot = { day: "Total" }; MONEY_COLS.slice(1).forEach(([k]) => { tot[k] = Math.round(rows.reduce((t, r) => t + Number(r[k] || 0), 0) * 100) / 100; });
   tot.trips_estimated = rows.reduce((t, r) => t + Number(r.trips_estimated || 0), 0); tot.cashback_estimated = rows.reduce((t, r) => t + Number(r.cashback_estimated || 0), 0); return { rows, tot };
+}
+// Update 65: one day's wallet balances as a CSV (same columns as the nightly Google Drive file)
+function walletCsv(d) {
+  const q = v => { const t = String(v ?? ""); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? '"' + t.replace(/"/g, '""').replace(/^([=+\-@])/, "'$1") + '"' : t; }, n = v => Number(v || 0).toFixed(2);
+  return [["Day", "Name", "Email", "Phone", "Opening balance", "Added", "Used", "Closing balance"].join(","), ...(d.rows || []).map(r => [d.day, q(r.name), q(r.email), q(r.phone), n(r.opening), n(r.added), n(r.used), n(r.closing)].join(",")),
+    ["", "Total owed to customers", "", "", "", "", "", n(d.total)].join(",")].join("\r\n") + "\r\n";
+}
+async function downloadWalletDay() {
+  const b = $("#wbGo"), day = $("#wbDay").value; if (!b || b.disabled) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) { $("#wbState").textContent = "Pick a day."; return; }
+  const stop = busyBtn(b, "Preparing…");
+  try { const d = await api.walletBalances(day), a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([walletCsv(d)], { type: "text/csv" })); a.download = "wallet-balances-" + day + ".csv"; document.body.appendChild(a); a.click(); a.remove();
+    $("#wbState").textContent = (d.rows || []).length + " customer" + ((d.rows || []).length === 1 ? "" : "s") + " · " + money(d.total) + " owed to customers at the end of " + fmtDate(day) + "."; }
+  catch (e) { $("#wbState").textContent = cleanErr(e); } finally { stop(); }
 }
 function moneyCsv(R, from, to) {
   const q = x => '"' + String(x ?? "").replace(/"/g, '""') + '"', { rows, tot } = moneyRows(R);

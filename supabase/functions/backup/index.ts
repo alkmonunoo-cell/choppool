@@ -68,11 +68,29 @@ export async function makeBackup() {
   return { app: "ChopPool", kind: "weekly backup", made_at: new Date().toISOString(), counts, accounts: users.length, problems, auth_users: users, tables };
 }
 
+// Same columns as the owner's "Download balances" in the app
+export function walletCsv(d: { day: string; rows: Record<string, unknown>[]; total: number }) {
+  const q = (v: unknown) => { const t = String(v ?? ""); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? '"' + t.replace(/"/g, '""').replace(/^([=+\-@])/, "'$1") + '"' : t; };
+  const n = (v: unknown) => Number(v || 0).toFixed(2);
+  const lines = [["Day", "Name", "Email", "Phone", "Opening balance", "Added", "Used", "Closing balance"].join(",")];
+  for (const r of d.rows || []) lines.push([d.day, q(r.name), q(r.email), q(r.phone), n(r.opening), n(r.added), n(r.used), n(r.closing)].join(","));
+  lines.push(["", "Total owed to customers", "", "", "", "", "", n(d.total)].join(","));
+  return lines.join("\r\n") + "\r\n";
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("Use POST", { status: 405 });
   const want = Deno.env.get("BACKUP_KEY") || "";
   if (want.length < 24 || !same(req.headers.get("x-backup-key") || "", want)) return new Response("Not allowed", { status: 401 });
   try {
+    // Update 65: the nightly wallet file. POST {"kind":"wallets","day":"YYYY-MM-DD"} returns a CSV of every customer's wallet that day.
+    const ask = await req.json().catch(() => ({})) as { kind?: string; day?: string };
+    if (ask.kind === "wallets") {
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(String(ask.day || "")) ? String(ask.day) : new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+      const { data, error } = await db.rpc("wallet_balances_on", { p_day: day });
+      if (error) throw new Error(error.message);
+      return new Response(walletCsv(data), { headers: { "content-type": "text/csv; charset=utf-8" } });
+    }
     const b = await makeBackup();
     return new Response(JSON.stringify(b), { headers: { "content-type": "application/json" } });
   } catch (e) {
