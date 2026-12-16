@@ -44,6 +44,6 @@ const BB = M.buildingBlocks([big], [], "12:00")[0], parts = M.chunks(BB.text);
 ok(BB.text.length > 1000 && BB.short.length < 200 && parts.every(c => c.length <= 4000) && parts.join("\n") === BB.text, "long list splits under WhatsApp limits");
 const id = M.enc({ k: "k1", d: "2026-12-16", i: "Kɔkɔnte", a: "Fish: big|1" });
 ok(JSON.stringify(M.dec(id)) === JSON.stringify({ k: "k1", d: "2026-12-16", i: "Kɔkɔnte", a: "Fish: big|1" }) && /^[A-Za-z0-9_-]+$/.test(id), "button ids survive any name");
-ok(M.intent("OK") === "list" && M.intent("Okay!") === "list" && M.intent("confirm") === "confirm" && M.intent("Done") === "packed" && M.intent("yes") === "help" && M.intent("waakye finish") === "help", "typed replies");
+ok(M.intent("OK") === "list" && M.intent("See my orders") === "list" && M.intent("Okay!") === "list" && M.intent("confirm") === "confirm" && M.intent("Done") === "packed" && M.intent("yes") === "help" && M.intent("waakye finish") === "help", "typed replies");
 ok(M.title("Extra fish (Jollof with shito)", 24).length === 24, "titles fit WhatsApp");
 console.log("errors", errors);

@@ -286,7 +286,7 @@ const dec = (s: string) => { try { return JSON.parse(decodeURIComponent(escape(a
 // Typed replies she might send instead of tapping
 function intent(text: string): string {
   const t = String(text || "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
-  if (/^(ok|okay|k|list|full list|get full list|orders|send|send list|details|yes please)$/.test(t)) return "list";
+  if (/^(ok|okay|k|list|full list|get full list|orders|order|my orders|see my orders|see orders|show orders|send|send orders|send list|details|yes please)$/.test(t)) return "list";
   if (/^(confirm|confirm batch|confirmed)$/.test(t)) return "confirm";
   if (/^(done|packed|ready|all packed)$/.test(t)) return "packed";
   if (/^(out|sold out|out of something|finish something|something finish)$/.test(t)) return "out";
@@ -417,7 +417,7 @@ async function fromVendor(m: any, from: string) {
   const since = new Date(Date.now() - 6 * 36e5).toISOString();
   const { count } = await db.from("msg_log").select("id", { count: "exact", head: true }).eq("kind", "vendor_help").eq("phone", from).gte("created_at", since);
   if (!count) {
-    const r = await waText(from, "Hi " + ks[0].public_name + ". Reply LIST for today's orders, or tap the buttons on ChopPool's messages. Nobody reads other replies here, so for anything else contact the ChopPool team. Your page: " + APP + "/?k=" + ks[0].token);
+    const r = await waText(from, "Hi " + ks[0].public_name + ". Reply ORDERS to see today's orders, or tap the buttons on ChopPool's messages. Nobody reads other replies here, so for anything else contact the ChopPool team. Your page: " + APP + "/?k=" + ks[0].token);
     await log("vendor_help", from, "whatsapp", r.ok ? "sent" : "failed", r.error || "", r.ref || null, ks[0].id);
   }
   return true;

@@ -73,9 +73,9 @@ const btns = i => (sent[i].interactive?.action?.buttons || []).map(x => x.reply.
   // Meta's webhook check and a forged message
   ok((await handler(new Request("https://fn.test/sms?hub.mode=subscribe&hub.verify_token=vt&hub.challenge=42"))).status === 200, "Meta webhook check answers");
   ok((await meta({ type: "text", text: { body: "list" } }, "wrong")).status === 401 && !sent.length, "unsigned messages refused");
-  // Get full list (template quick reply)
-  await meta({ type: "button", button: { payload: "L." + enc({ k: "k1", d: today }), text: "Get full list" } });
-  ok(sent.length === 3, "Get full list: 2 buildings + summary (" + sent.length + ")");
+  // See my orders (template quick reply)
+  await meta({ type: "button", button: { payload: "L." + enc({ k: "k1", d: today }), text: "See my orders" } });
+  ok(sent.length === 3, "See my orders: 2 buildings + summary (" + sent.length + ")");
   ok(texts()[0].startsWith("*Heritage Tower*") && btns(0).join() === "Packed ✓" && sent[0].interactive.action.buttons[0].reply.id === "P.p1", "building message with Packed ✓");
   ok(texts()[2].includes("*You receive: GHS 130.00*") && btns(2).join() === "Confirm batch,Out of something?", "summary with Confirm batch and Out of something?");
   ok(pools.every(p => p.status === "collecting"), "opening the list confirms nothing");
@@ -112,7 +112,7 @@ const btns = i => (sent[i].interactive?.action?.buttons || []).map(x => x.reply.
   sent = []; await meta({ type: "text", text: { body: "OK" } });
   ok(sent.length === 3, "typed OK sends the list");
   sent = []; await meta({ type: "text", text: { body: "hello?" } }); await meta({ type: "text", text: { body: "anyone?" } });
-  ok(sent.length === 1 && texts()[0].includes("Reply LIST"), "other text: one short pointer, not repeated");
+  ok(sent.length === 1 && texts()[0].includes("Reply ORDERS"), "other text: one short pointer, not repeated");
   // Someone else's tap can't touch her pools
   const before = JSON.stringify(pools); sent = [];
   const body = JSON.stringify({ entry: [{ changes: [{ value: { messages: [{ from: "233200000000", id: "wamid.x", type: "interactive", interactive: { type: "button_reply", button_reply: { id: "P.p1" } } }] } }] }] });

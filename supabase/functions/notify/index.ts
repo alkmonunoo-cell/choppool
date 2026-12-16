@@ -429,7 +429,7 @@ async function tick() {
       if (k && n) {   // WhatsApp: the count by dish
         const by: Record<string, number> = {}; (os || []).forEach((o: any) => { by[o.item_name] = (by[o.item_name] || 0) + o.qty; });
         const list = Object.entries(by).sort((a, b) => b[1] - a[1]), dishes = list.slice(0, 4).map(([d, q]) => q + " " + d).join(", ") + (list.length > 4 ? " and more" : "");
-        // update 66: per building, with [Get full list] (she replies, so the full list can follow as plain messages) and [Open packing list]
+        // update 66: per building, with [See my orders] (she replies, so the full list can follow as plain messages) and [Open my page]
         const paidOs = (os || []).filter((o: any) => ["paid", "collected"].includes(o.status) && !["quote_requested", "quoted"].includes(o.status));
         const { data: sts } = await db.from("sites").select("id,name").in("id", byK[kid].map((p: any) => p.site_id)); const sNames: Record<string, string> = {}; (sts || []).forEach((x: any) => { sNames[x.id] = x.name; });
         const nb = new Set(paidOs.map((o: any) => o.pool_id)).size, line = closedLine(byK[kid], paidOs, sNames) || dishes;

@@ -32,6 +32,6 @@ Secrets (Supabase › Edge Functions › Secrets; never in the app or in chat):
 
 WhatsApp templates (WhatsApp Manager): `login_code` (Authentication, copy code), `vendor_invite` (body: vendor name, building; URL button `https://choppool.com/?v={{1}}`) and `branch_check` (body: vendor name, building; same URL button).
 
-Vendor day on WhatsApp (update 66): `vendor_orders_list` (Utility; body: vendor name, meals and buildings, per-building summary, ready time; buttons: quick reply "Get full list", then URL "Open packing list" `https://choppool.com/?k={{1}}`). For vendors to reply, the Meta webhook must point at the `sms` function with the **messages** field subscribed, and `WHATSAPP_VERIFY_TOKEN` and `WHATSAPP_APP_SECRET` set. Vendors can switch WhatsApp off on their page.
+Vendor day on WhatsApp (update 66): `vendor_orders_list` (Utility; body: vendor name, meals and buildings, per-building summary, ready time; buttons: quick reply "See my orders", then URL "Open my page" `https://choppool.com/?k={{1}}`. Body: "Hi {{1}}, orders are closed for today: {{2}}. {{3}} Ready by {{4}}. Tap See my orders for every pack and price."). For vendors to reply, the Meta webhook must point at the `sms` function with the **messages** field subscribed, and `WHATSAPP_VERIFY_TOKEN` and `WHATSAPP_APP_SECRET` set. Vendors can switch WhatsApp off on their page.
 
 Admin › Settings › Messages chooses which goes first, switches each channel on or off, and sends a test.
