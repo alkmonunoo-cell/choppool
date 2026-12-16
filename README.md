@@ -27,9 +27,11 @@ Secrets (Supabase › Edge Functions › Secrets; never in the app or in chat):
 | --- | --- |
 | `WHATSAPP_TOKEN` | Meta System User token (never expires) |
 | `WHATSAPP_PHONE_ID` | Phone number ID (defaults to the alerts number 1452676334597552) |
-| `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | Optional: delivery receipts and auto-replies (Meta webhook) |
+| `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | Meta webhook: delivery receipts, auto-replies, and vendors' replies (update 66) |
 | `ARKESEL_API_KEY`, `SEND_SMS_HOOK_SECRET` | SMS and the Supabase "Send SMS" hook, as before |
 
 WhatsApp templates (WhatsApp Manager): `login_code` (Authentication, copy code), `vendor_invite` (body: vendor name, building; URL button `https://choppool.com/?v={{1}}`) and `branch_check` (body: vendor name, building; same URL button).
+
+Vendor day on WhatsApp (update 66): `vendor_orders_list` (Utility; body: vendor name, meals and buildings, per-building summary, ready time; buttons: quick reply "Get full list", then URL "Open packing list" `https://choppool.com/?k={{1}}`). For vendors to reply, the Meta webhook must point at the `sms` function with the **messages** field subscribed, and `WHATSAPP_VERIFY_TOKEN` and `WHATSAPP_APP_SECRET` set. Vendors can switch WhatsApp off on their page.
 
 Admin › Settings › Messages chooses which goes first, switches each channel on or off, and sends a test.

@@ -4,7 +4,8 @@
 //   1. Supabase Auth, through its "Send SMS" hook, whenever a customer needs a phone code (signed by Supabase).
 //   2. The app: { action: "invite" } after a customer invites a vendor, { action: "vendor_code" } for a vendor's
 //      Forgot PIN, and the team's { action: "test" } / { action: "status" } in Admin › Settings › Messages.
-//   3. Meta (WhatsApp): delivery receipts and replies to the alerts number (webhook, optional).
+//   3. Meta (WhatsApp): delivery receipts and replies to the alerts number (webhook). Vendors run their day from it
+//      (update 66: full order list, Confirm batch, Packed, Out of something); anyone else gets the auto-reply.
 //
 // Order: Admin › Settings › Messages says which channel goes first; the other is the backup. If both fail, a vendor
 // invite goes to the team's New vendors list. Nothing is sent by a channel that isn't switched on and set up.
@@ -159,6 +160,269 @@ async function signedByMeta(req: Request, body: string) {
   return same(hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))), sig);
 }
 
+// ---------- vendor day on WhatsApp: the messages (update 66; pure, no network; tests/e2e/walist.js runs this part) ----------
+
+type Addon = { name: string; price?: number; qty?: number };
+type Order = { code: string; qty: number; item_name: string; unit_price: number | null; quote_price: number | null; addons_total: number | null;
+  addons: Addon[] | null; note: string | null; special_request: string | null; status: string; paid: boolean; created_at?: string; id?: string | null };
+type Pool = { id: string; seq: number; status: string; site: string; drop_point?: string; free?: boolean; orders: Order[] | null };
+type Shortage = { order_id: string; kind: string; name: string; status: string; swap_to: string | null; credited: string | null };
+type Money = { food: number; fee: number; short: number; receive: number };
+
+const n2 = (x: unknown) => Number(x || 0);
+const ghs = (x: unknown) => "GHS " + n2(x).toFixed(2);
+// 10 → "10", 12.5 → "12.50": prices inside a line stay short
+const amt = (x: unknown) => { const v = n2(x); return Number.isInteger(v) ? String(v) : v.toFixed(2); };
+const ampmV = (t: string) => { const [h, m] = String(t).slice(0, 5).split(":").map(Number); return ((h % 12) || 12) + ":" + String(m).padStart(2, "0") + (h < 12 ? " am" : " pm"); };
+const dayTitle = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+const plural = (k: number, w: string) => k + " " + w + (k === 1 ? "" : "s");
+
+// What to pack: paid meals only (not custom orders still being priced or paid for)
+const packable = (p: Pool) => (p.orders || []).filter((o) => o.paid && !["quote_requested", "quoted"].includes(o.status));
+// Buildings in the order their first order came in (the vendor page uses the same order)
+function inOrder(pools: Pool[]) {
+  const first = (p: Pool) => (p.orders || []).reduce((m, o) => (o.created_at && o.created_at < m ? o.created_at : m), "9999");
+  return [...pools].filter((p) => !["waiting", "cancelled"].includes(p.status) && packable(p).length)
+    .sort((a, b) => (first(a) < first(b) ? -1 : first(a) > first(b) ? 1 : a.seq - b.seq));
+}
+const dishPrice = (o: Order) => n2(o.quote_price ?? o.unit_price);
+const orderFood = (o: Order) => (dishPrice(o) + n2(o.addons_total)) * o.qty;
+
+function packLine(code: string, g: Order[], sh: Shortage[]) {
+  const parts = g.map((o) => {
+    const extras = (o.addons || []).map((a) => { const q = Math.max(1, Number(a.qty) || 1); return (q > 1 ? q + " " : "") + a.name + (n2(a.price) ? " " + amt(n2(a.price) * q) : ""); });
+    const meal = [o.item_name + (dishPrice(o) ? " " + amt(dishPrice(o)) : ""), ...extras].join(" + ") + (o.special_request ? " (custom: " + o.special_request + ")" : "");
+    return o.qty > 1 ? o.qty + " × (" + meal + ")" : meal;
+  });
+  const notes = g.filter((o) => o.note).map((o) => "   _Note: " + o.note + "_");
+  const total = g.reduce((t, o) => t + orderFood(o), 0);
+  const changes = g.flatMap((o) => sh.filter((x) => x.order_id === o.id && x.kind !== "other")).map((x) =>
+    x.status === "waiting" ? "   ⏳ Out of " + x.name + ": waiting for the customer"
+      : x.status === "swapped" ? "   ↪ Pack " + x.swap_to + " instead of " + x.name
+      : x.credited === "cancelled" ? "   ✕ Cancelled: don't pack" : "   ✕ Don't pack " + x.name + " (refunded)");
+  return "*" + code + "* · " + parts.join(" · ") + " = *" + ghs(total) + "*" + [...notes, ...changes].map((x) => "\n" + x).join("");
+}
+
+type Block = { text: string; short: string; pool?: string; canPack?: boolean; canConfirm?: boolean; canOut?: boolean };
+
+// One message per building, in pickup order
+function buildingBlocks(pools: Pool[], sh: Shortage[], ready: string): Block[] {
+  return inOrder(pools).map((p) => {
+    const os = packable(p), groups: Record<string, Order[]> = {};
+    os.forEach((o) => { (groups[o.code] = groups[o.code] || []).push(o); });
+    const packs = Object.entries(groups), meals = os.reduce((t, o) => t + o.qty, 0), food = os.reduce((t, o) => t + orderFood(o), 0);
+    const done = ["ready", "picked_up", "arriving", "delivered"].includes(p.status);
+    const head = "*" + p.site + "* · ready by " + ampmV(ready) + "\n" + plural(packs.length, "pack") + " · " + plural(meals, "meal") + " · label each pack with its code";
+    const text = head + "\n\n" + packs.map(([c, g]) => packLine(c, g, sh)).join("\n") + "\n\n" + p.site + ": *" + ghs(food) + "*" + (done ? "\n✓ Packed" : "");
+    const short = "*" + p.site + "* · " + plural(packs.length, "pack") + " · " + ghs(food) + (done ? "\n✓ Packed" : "\nTap when the bag is ready.");
+    return { text, short, pool: p.id, canPack: ["collecting", "accepted"].includes(p.status) };
+  });
+}
+
+// The last message: what to cook in total, the day's money, and the next step
+function summaryBlock(pools: Pool[], money: Money, date: string, kitchenName = ""): Block {
+  const live = inOrder(pools), os = live.flatMap(packable), meals = os.reduce((t, o) => t + o.qty, 0);
+  const dishes: Record<string, number> = {}, extras: Record<string, number> = {};
+  os.forEach((o) => {
+    const k = o.item_name + "|" + dishPrice(o); dishes[k] = (dishes[k] || 0) + o.qty;
+    (o.addons || []).forEach((a) => { const q = Math.max(1, Number(a.qty) || 1), k2 = a.name + "|" + n2(a.price); extras[k2] = (extras[k2] || 0) + o.qty * q; });
+  });
+  const line = ([k, q]: [string, number]) => { const [nm, pr] = k.split("|"); return n2(pr) ? nm + " " + q + " × " + amt(pr) + " = " + amt(q * n2(pr)) : nm + " " + q; };
+  const byQty = (a: [string, number], b: [string, number]) => b[1] - a[1];
+  const confirmable = live.some((p) => p.status === "collecting"), packing = live.some((p) => p.status === "accepted");
+  const m = [
+    "*Today's money*", "Food: " + ghs(money.food),
+    ...(n2(money.fee) > 0 ? ["ChopPool fee: −" + ghs(money.fee)] : ["No ChopPool fee today"]),
+    ...(n2(money.short) > 0 ? ["Items you didn't have: −" + ghs(money.short)] : []),
+    "*You receive: " + ghs(money.receive) + "*"];
+  const next = confirmable ? "All set? Confirm to let customers know you're packing."
+    : packing ? "Batch confirmed ✓ Tap Packed ✓ on each building when its bag is ready."
+    : live.length ? "All packed ✓" : "";
+  const text = ["*ChopPool · " + dayTitle(date) + "*" + (kitchenName ? " · " + kitchenName : ""), plural(meals, "meal") + " · " + plural(live.length, "building"), "",
+    "*Cook in total*", ...Object.entries(dishes).sort(byQty).map(line),
+    ...(Object.keys(extras).length ? ["", "*Extras*", ...Object.entries(extras).sort(byQty).map(line)] : []),
+    "", ...m, ...(next ? ["", next] : [])].join("\n");
+  const short = [plural(meals, "meal") + " · *You receive " + ghs(money.receive) + "*", next].filter(Boolean).join("\n");
+  return { text, short, canConfirm: confirmable, canOut: confirmable || packing };
+}
+
+// Items she could be out of: dishes and paid extras in today's paid orders still being prepared
+type OutItem = { dish: string; addon: string; title: string; orders: number };
+function outItems(pools: Pool[]): OutItem[] {
+  const m = new Map<string, OutItem>();
+  pools.filter((p) => ["collecting", "accepted", "ready"].includes(p.status)).flatMap(packable).filter((o) => o.status === "paid").forEach((o) => {
+    const add = (dish: string, addon: string) => { const k = dish + "|" + addon, x = m.get(k) || { dish, addon, title: addon ? addon + " (" + dish + ")" : dish, orders: 0 }; x.orders++; m.set(k, x); };
+    add(o.item_name, "");
+    (o.addons || []).filter((a) => n2(a.price) > 0).forEach((a) => add(o.item_name, a.name));
+  });
+  return [...m.values()].sort((a, b) => b.orders - a.orders);
+}
+
+// The one-line summary for the "orders closed" template: per building, dishes and extras
+function closedLine(pools: Pool[]) {
+  return inOrder(pools).map((p) => {
+    const d: Record<string, number> = {}, x: Record<string, number> = {};
+    packable(p).forEach((o) => { d[o.item_name] = (d[o.item_name] || 0) + o.qty; (o.addons || []).filter((a) => n2(a.price) > 0).forEach((a) => { x[a.name] = (x[a.name] || 0) + o.qty * Math.max(1, Number(a.qty) || 1); }); });
+    const ex = Object.entries(x).sort((a, b) => b[1] - a[1]).map(([nm, q]) => q + " " + nm);
+    return p.site + ": " + Object.entries(d).sort((a, b) => b[1] - a[1]).map(([nm, q]) => q + " " + nm).join(", ") + (ex.length ? " (+" + ex.join(", +") + ")" : "");
+  }).join(" · ");
+}
+
+// WhatsApp limits: text 4096, interactive body 1024 characters
+function chunks(text: string, max = 4000) {
+  const out: string[] = []; let cur = "";
+  for (const ln of text.split("\n")) {
+    if ((cur + "\n" + ln).length > max && cur) { out.push(cur); cur = ln; } else cur = cur ? cur + "\n" + ln : ln;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+const title = (s: string, max: number) => (s.length > max ? s.slice(0, max - 1) + "…" : s);
+
+// Button and list ids carry what was tapped: base64url JSON so names with any character survive
+const enc = (o: unknown) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const dec = (s: string) => { try { return JSON.parse(decodeURIComponent(escape(atob(s.replace(/-/g, "+").replace(/_/g, "/"))))); } catch (_) { return null; } };
+
+// Typed replies she might send instead of tapping
+function intent(text: string): string {
+  const t = String(text || "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+  if (/^(ok|okay|k|list|full list|get full list|orders|send|send list|details|yes please)$/.test(t)) return "list";
+  if (/^(confirm|confirm batch|confirmed)$/.test(t)) return "confirm";
+  if (/^(done|packed|ready|all packed)$/.test(t)) return "packed";
+  if (/^(out|sold out|out of something|finish something|something finish)$/.test(t)) return "out";
+  return "help";
+}
+// ---------- end of vendor day messages ----------
+
+// ---------- vendor day on WhatsApp: her replies (update 66) ----------
+// Buttons on ChopPool's messages carry what was tapped: L list, C confirm batch, P packed, U undo, O out of something,
+// I which item, Y yes I'm out, N cancel. Every action uses the same database functions as her vendor page.
+// Customer and rider alerts after a change: the same call the vendor page makes (with the public key, as the app does)
+const notify = (body: Record<string, unknown>) => fetch(env("SUPABASE_URL") + "/functions/v1/notify", {
+  method: "POST", headers: { Authorization: "Bearer " + env("SUPABASE_ANON_KEY"), apikey: env("SUPABASE_ANON_KEY"), "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+const todayAccra = () => new Date().toISOString().slice(0, 10);   // Accra is UTC
+const waText = (to: string, body: string) => whatsapp({ to, type: "text", text: { body, preview_url: false } });
+const waButtons = (to: string, body: string, buttons: [string, string][]) => whatsapp({ to, type: "interactive",
+  interactive: { type: "button", body: { text: body }, action: { buttons: buttons.map(([id, t]) => ({ type: "reply", reply: { id, title: title(t, 20) } })) } } });
+// Long text goes as plain messages first; the buttons come on a short message after it (interactive bodies stop at 1024)
+async function sendBlock(to: string, b: Block, buttons: [string, string][]) {
+  if (!buttons.length) { for (const c of chunks(b.text)) await waText(to, c); return; }
+  if (b.text.length <= 1000) return void await waButtons(to, b.text, buttons);
+  for (const c of chunks(b.text)) await waText(to, c);
+  await waButtons(to, b.short, buttons);
+}
+async function dayData(k: any, d: string) {
+  const [v, sh, mo, st] = await Promise.all([db.rpc("kitchen_view", { p_token: k.token, p_date: d }), db.rpc("kitchen_shortages", { p_token: k.token, p_date: d }),
+    db.rpc("kitchen_day_money", { p_token: k.token, p_date: d }), db.from("settings").select("delivery_time").eq("id", 1).single()]);
+  const t = String(st.data?.delivery_time || "12:30").slice(0, 5), [h, m] = t.split(":").map(Number), ready = new Date(Date.UTC(2000, 0, 1, h, m - 30)).toISOString().slice(11, 16);
+  return { pools: (v.data?.pools || []) as Pool[], sh: (sh.data?.shortages || []) as Shortage[], money: (mo.data || { food: 0, fee: 0, short: 0, receive: 0 }) as Money, ready };
+}
+async function sendList(to: string, k: any, d: string, many: boolean) {
+  const { pools, sh, money, ready } = await dayData(k, d);
+  if (!inOrder(pools).length) return void await waText(to, "No paid orders for " + (many ? k.public_name + " " : "") + "on " + dayTitle(d) + " yet.");
+  for (const b of buildingBlocks(pools, sh, ready)) await sendBlock(to, b, b.canPack ? [["P." + b.pool, "Packed ✓"]] : []);
+  const s = summaryBlock(pools, money, d, many ? k.public_name : ""), ctx = enc({ k: k.id, d });
+  await sendBlock(to, s, [...(s.canConfirm ? [["C." + ctx, "Confirm batch"] as [string, string]] : []), ...(s.canOut ? [["O." + ctx, "Out of something?"] as [string, string]] : [])]);
+}
+async function confirmBatch(to: string, k: any, d: string) {
+  const { data: ps } = await db.from("pools").select("id,status").eq("kitchen_id", k.id).eq("order_date", d).eq("status", "collecting");
+  if (!(ps || []).length) return void await waText(to, "Already confirmed ✓ Tap Packed ✓ on each building when its bag is ready.");
+  for (const p of ps || []) {
+    const r = await db.rpc("kitchen_update", { p_token: k.token, p_pool: p.id, p_status: "accepted" });
+    if (r.error) return void await waText(to, r.error.message);
+    await notify({ pool_id: p.id });
+  }
+  await waText(to, "Batch confirmed ✓ Customers know you're packing. Tap Packed ✓ on each building when its bag is ready.");
+}
+async function packed(to: string, ks: any[], poolId: string) {
+  const { data: p } = await db.from("pools").select("id,status,kitchen_id,site_id").eq("id", poolId).maybeSingle();
+  const k = p && ks.find((x) => x.id === p.kitchen_id); if (!p || !k) return;
+  const { data: site } = await db.from("sites").select("name").eq("id", p.site_id).single(), at = site?.name || "This building";
+  if (!["collecting", "accepted"].includes(p.status)) return void await waText(to, at + " is already marked ready ✓");
+  for (const s of p.status === "collecting" ? ["accepted", "ready"] : ["ready"]) {
+    const r = await db.rpc("kitchen_update", { p_token: k.token, p_pool: p.id, p_status: s });
+    if (r.error) return void await waText(to, r.error.message);
+  }
+  await notify({ pool_id: p.id });
+  const { data: free } = await db.rpc("pool_free", { p: p.id });
+  await waButtons(to, "*" + at + "* marked ready ✓ " + (k.delivery_mode === "runner" || free ? "Send your runner off with the bag." : "The rider has been told."), [["U." + p.id, "Undo"]]);
+}
+async function undo(to: string, ks: any[], poolId: string) {
+  const { data: p } = await db.from("pools").select("id,kitchen_id,site_id").eq("id", poolId).maybeSingle();
+  const k = p && ks.find((x) => x.id === p.kitchen_id); if (!p || !k) return;
+  const { data: site } = await db.from("sites").select("name").eq("id", p.site_id).single();
+  const { data: ok } = await db.rpc("kitchen_unready", { p_token: k.token, p_pool: p.id });
+  await waText(to, ok ? (site?.name || "It") + " is back to packing. Tap Packed ✓ again when the bag is ready." : "Too late to undo: the rider may already be on the way. Call ChopPool if something's wrong.");
+}
+async function outList(to: string, k: any, d: string) {
+  const { pools } = await dayData(k, d), items = outItems(pools).map((x) => ({ ...x, id: "I." + enc({ k: k.id, d, i: x.dish, a: x.addon }) })).filter((x) => x.id.length <= 200);
+  if (!items.length) return void await waText(to, "Nothing left to change: no paid orders are being prepared.");
+  await whatsapp({ to, type: "interactive", interactive: { type: "list", body: { text: "Which item are you out of?" + (items.length > 10 ? "\nOnly the 10 most ordered are listed. For others, use your page: " + APP + "/?k=" + k.token : "") },
+    action: { button: "Choose item", sections: [{ title: "Today's orders", rows: items.slice(0, 10).map((x) => ({ id: x.id, title: title(x.title, 24), description: x.orders + " order" + (x.orders === 1 ? "" : "s") })) }] } } });
+}
+async function outAsk(to: string, k: any, x: any) {
+  const n = outItems((await dayData(k, x.d)).pools).find((i) => i.dish === x.i && i.addon === x.a)?.orders || 0, name = x.a ? x.a + " (" + x.i + ")" : x.i;
+  await waButtons(to, n ? "Out of *" + name + "*? " + n + " customer" + (n === 1 ? "" : "s") + " will be asked to swap or get a refund." : "No paid orders have " + name + ". Mark it sold out so nobody else orders it today?",
+    [["Y." + enc(x), n ? "Yes, I'm out" : "Yes, sold out"], ["N", "Cancel"]]);
+}
+async function outYes(to: string, k: any, x: any) {
+  const r = await db.rpc("kitchen_out_of", { p_token: k.token, p_item_name: x.i, p_addon: x.a || "", p_date: x.d });
+  if (r.error) return void await waText(to, r.error.message);
+  const ids: string[] = r.data?.ids || [];
+  for (const id of ids) await notify({ order_id: id });
+  await waButtons(to, (ids.length ? "Done ✓ " + ids.length + " customer" + (ids.length === 1 ? "" : "s") + " asked to swap or get a refund. You'll get a message as each one answers." : "Done ✓ Marked sold out for today.") + " Anything else?",
+    [["O." + enc({ k: k.id, d: x.d }), "Another item"], ["N", "No, that's all"]]);
+}
+// Kitchens with paid orders today, for typed replies (no button to say which)
+async function busyToday(ks: any[], d: string) {
+  const { data } = await db.from("pools").select("kitchen_id").in("kitchen_id", ks.map((k) => k.id)).eq("order_date", d).not("status", "in", "(waiting,cancelled)");
+  const ids = new Set((data || []).map((p: any) => p.kitchen_id)); return ks.filter((k) => ids.has(k.id));
+}
+// true when the message came from a vendor (handled here, no general auto-reply)
+async function fromVendor(m: any, from: string) {
+  const { data: ks } = await db.rpc("wa_kitchens", { p_phone: from }); if (!ks || !ks.length) return false;
+  const id = m.type === "button" ? String(m.button?.payload || "") : m.type === "interactive" ? String(m.interactive?.button_reply?.id || m.interactive?.list_reply?.id || "") : "";
+  const typed = m.type === "text" ? String(m.text?.body || "") : "";
+  const { data: fresh } = await db.from("wa_inbox").upsert({ id: String(m.id), phone: from, kitchen_id: ks[0].id, body: (id || typed || "[" + m.type + "]").slice(0, 500) }, { onConflict: "id", ignoreDuplicates: true }).select("id");
+  if (!fresh || !fresh.length) return true;   // Meta sent it twice
+  const mine = (kid: string) => ks.find((k: any) => k.id === kid);
+  const [tag, rest] = [id.slice(0, 1), id.slice(2)];
+  if (id) {
+    if (tag === "P") return await packed(from, ks, rest), true;
+    if (tag === "U") return await undo(from, ks, rest), true;
+    if (tag === "N") return await waText(from, "OK, nothing changed."), true;
+    const x = dec(rest), k = x && mine(x.k); if (!k) return true;
+    if (tag === "L") await sendList(from, k, x.d, ks.length > 1);
+    else if (tag === "C") await confirmBatch(from, k, x.d);
+    else if (tag === "O") await outList(from, k, x.d);
+    else if (tag === "I") await outAsk(from, k, x);
+    else if (tag === "Y") await outYes(from, k, x);
+    return true;
+  }
+  const d = todayAccra(), want = intent(typed), busy = await busyToday(ks, d);
+  if (want !== "help" && !busy.length) return await waText(from, "No orders for today yet. We'll message you when orders close."), true;
+  if (want === "list") { for (const k of busy) await sendList(from, k, d, busy.length > 1); return true; }
+  if (want === "confirm") { for (const k of busy) await confirmBatch(from, k, d); return true; }
+  if (want === "out") { await outList(from, busy[0], d); return true; }
+  if (want === "packed") {
+    const { data: ps } = await db.from("pools").select("id,site_id").in("kitchen_id", busy.map((k) => k.id)).eq("order_date", d).in("status", ["collecting", "accepted"]);
+    if (!(ps || []).length) return await waText(from, "Everything is already marked ready ✓"), true;
+    if (ps!.length === 1) return await packed(from, ks, ps![0].id), true;
+    const { data: sites } = await db.from("sites").select("id,name").in("id", ps!.map((p: any) => p.site_id));
+    const nm = (p: any) => (sites || []).find((s: any) => s.id === p.site_id)?.name || "Building";
+    await waButtons(from, "Which building is packed?", ps!.slice(0, 3).map((p: any) => ["P." + p.id, nm(p)] as [string, string]));
+    return true;
+  }
+  // Anything else: a short pointer, at most every 6 hours
+  const since = new Date(Date.now() - 6 * 36e5).toISOString();
+  const { count } = await db.from("msg_log").select("id", { count: "exact", head: true }).eq("kind", "vendor_help").eq("phone", from).gte("created_at", since);
+  if (!count) {
+    const r = await waText(from, "Hi " + ks[0].public_name + ". Reply LIST for today's orders, or tap the buttons on ChopPool's messages. Nobody reads other replies here, so for anything else contact the ChopPool team. Your page: " + APP + "/?k=" + ks[0].token);
+    await log("vendor_help", from, "whatsapp", r.ok ? "sent" : "failed", r.error || "", r.ref || null, ks[0].id);
+  }
+  return true;
+}
+
 // WhatsApp replies and delivery receipts
 async function fromMeta(p: any) {
   for (const entry of p?.entry || []) for (const ch of entry?.changes || []) {
@@ -175,6 +439,7 @@ async function fromMeta(p: any) {
     for (const m of v.messages || []) {
       const from = String(m.from || "");
       await log("inbound", from, "whatsapp", "received", m.type === "text" ? String(m.text?.body || "") : "[" + m.type + "]");
+      try { if (await fromVendor(m, from)) continue; } catch (e) { console.error("vendor", (e as Error).message); continue; }   // update 66
       const since = new Date(Date.now() - 12 * 36e5).toISOString();
       const { count } = await db.from("msg_log").select("id", { count: "exact", head: true }).eq("kind", "auto_reply").eq("phone", from).gte("created_at", since);
       if (count) continue;   // one auto-reply per person every 12 hours

@@ -54,16 +54,27 @@ async function customerSubs(orders: any[]) {
 const env = (k: string, d = "") => Deno.env.get(k) || d;
 const ghPhone = (p: unknown) => { const d = String(p || "").replace(/\D/g, ""); return /^0\d{9}$/.test(d) ? "233" + d.slice(1) : /^233\d{9}$/.test(d) ? d : null; };
 async function seen(key: string) { const { data } = await db.from("push_log").select("key").eq("key", key).maybeSingle(); return !!data; }
-async function waSend(to: string, name: string, body: string[], button: string) {
+// buttons: the template's dynamic buttons in order: { url } (a link ending) or { payload } (a quick reply). Default: one URL button.
+async function waSend(to: string, name: string, body: string[], button: string, buttons: any[] | null = null) {
   try {
+    const btns = (buttons || [{ url: button }]).map((b, i) => b.payload != null
+      ? { type: "button", sub_type: "quick_reply", index: String(i), parameters: [{ type: "payload", payload: b.payload }] }
+      : { type: "button", sub_type: "url", index: String(i), parameters: [{ type: "text", text: b.url }] });
     const r = await fetch(`https://graph.facebook.com/${env("WHATSAPP_API_VERSION", "v24.0")}/${env("WHATSAPP_PHONE_ID", "1452676334597552")}/messages`, {
       method: "POST", headers: { Authorization: "Bearer " + env("WHATSAPP_TOKEN"), "Content-Type": "application/json" },
       body: JSON.stringify({ messaging_product: "whatsapp", to, type: "template", template: { name, language: { code: env("WHATSAPP_LANG", "en") }, components: [
-        { type: "body", parameters: body.map((text) => ({ type: "text", text })) },
-        { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: button }] }] } }) });
+        { type: "body", parameters: body.map((text) => ({ type: "text", text })) }, ...btns] } }) });
     const out = await r.json().catch(() => ({}));
     return r.ok ? { ok: true, ref: out?.messages?.[0]?.id } : { ok: false, error: "whatsapp " + r.status + ": " + (out?.error?.error_data?.details || out?.error?.message || "error") };
   } catch (e) { return { ok: false, error: "whatsapp: " + (e as Error).message }; }
+}
+async function waText(to: string, body: string) {
+  try {
+    const r = await fetch(`https://graph.facebook.com/${env("WHATSAPP_API_VERSION", "v24.0")}/${env("WHATSAPP_PHONE_ID", "1452676334597552")}/messages`, {
+      method: "POST", headers: { Authorization: "Bearer " + env("WHATSAPP_TOKEN"), "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body, preview_url: false } }) });
+    return r.ok;
+  } catch (_) { return false; }
 }
 async function smsSend(to: string, message: string) {
   try {
@@ -80,20 +91,39 @@ async function vendorPhones(k: any) {
   if (own) out.add(own);
   return [...out];
 }
-// body: the template's values; text: the same message for SMS
-async function vendorWA(k: any, key: string, template: string, body: string[], text: string) {
-  if (!k || k.wa_alerts === false || !(await once("wa:" + key))) return;
+// body: the template's values; text: the same message for SMS.
+// opt.buttons: the template's buttons; opt.max: longest value (WhatsApp allows ~1000); opt.fallback: [template, body, buttons]
+// tried when the first template isn't approved yet. She can switch WhatsApp off on her page (update 66): app alerts only then.
+async function vendorWA(k: any, key: string, template: string, body: string[], text: string, opt: any = {}) {
+  if (!k || k.wa_alerts === false || k.wa_orders === false || !(await once("wa:" + key))) return;
   const { data: s } = await db.from("settings").select("msg_first, wa_ready, sms_ready").eq("id", 1).single();
   const order = (s && s.msg_first === "sms" ? ["sms", "whatsapp"] : ["whatsapp", "sms"])
     .filter((c) => c === "whatsapp" ? (!s || s.wa_ready !== false) && !!env("WHATSAPP_TOKEN") : !!(s && s.sms_ready) && !!env("ARKESEL_API_KEY"));
-  const link = APP + "/?k=" + k.token;
+  const link = APP + "/?k=" + k.token, clean = (b: string[]) => b.map((x) => String(x).replace(/\s+/g, " ").slice(0, opt.max || 120));
   for (const to of await vendorPhones(k)) {
     for (const c of order) {
-      const r: any = c === "whatsapp" ? await waSend(to, template, body.map((x) => String(x).replace(/\s+/g, " ").slice(0, 120)), k.token) : await smsSend(to, text + " " + link);
-      try { await db.from("msg_log").insert({ kind: "vendor_alert", phone: to, channel: c, status: r.ok ? "sent" : "failed", detail: (r.error || template).slice(0, 300), ref: r.ref || null, kitchen_id: k.id }); } catch (_) { /* log is optional */ }
+      let r: any, used = template;
+      if (c === "whatsapp") {
+        r = await waSend(to, template, clean(body), k.token, opt.buttons || null);
+        if (!r.ok && opt.fallback) { used = opt.fallback[0]; r = await waSend(to, used, clean(opt.fallback[1]), k.token, opt.fallback[2] || null); }
+      } else r = await smsSend(to, text + " " + link);
+      try { await db.from("msg_log").insert({ kind: "vendor_alert", phone: to, channel: c, status: r.ok ? "sent" : "failed", detail: (r.error || used).slice(0, 300), ref: r.ref || null, kitchen_id: k.id }); } catch (_) { /* log is optional */ }
       if (r.ok) break;
     }
   }
+}
+// Button ids carry what was tapped (the sms function reads them): base64url JSON
+const enc = (o: unknown) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+// "Heritage Tower: 3 Waakye, 2 Jollof (+3 Fish) · Ridge Hostel: 2 Jollof", buildings in the order their first order came in
+function closedLine(pools: any[], orders: any[], sites: Record<string, string>) {
+  const first = (p: any) => orders.filter((o) => o.pool_id === p.id).reduce((m, o) => (o.created_at < m ? o.created_at : m), "9999");
+  return [...pools].sort((a, b) => (first(a) < first(b) ? -1 : 1)).map((p) => {
+    const d: Record<string, number> = {}, x: Record<string, number> = {};
+    orders.filter((o) => o.pool_id === p.id).forEach((o) => { d[o.item_name] = (d[o.item_name] || 0) + o.qty;
+      (o.addons || []).filter((a: any) => Number(a.price) > 0).forEach((a: any) => { x[a.name] = (x[a.name] || 0) + o.qty * Math.max(1, Number(a.qty) || 1); }); });
+    const ex = Object.entries(x).sort((a, b) => b[1] - a[1]).map(([nm, q]) => q + " " + nm);
+    return Object.keys(d).length ? (sites[p.site_id] || "Building") + ": " + Object.entries(d).sort((a, b) => b[1] - a[1]).map(([nm, q]) => q + " " + nm).join(", ") + (ex.length ? " (+" + ex.join(", +") + ")" : "") : "";
+  }).filter(Boolean).join(" · ");
 }
 const mealsTxt = (n: number) => n + " meal" + (n === 1 ? "" : "s");
 
@@ -208,8 +238,35 @@ async function orderEvents(orderId: string) {
 
 // Runs every minute (Supabase schedule) and whenever a vendor or team page is open:
 // reminds vendors who haven't confirmed, tells customers when a pool is cancelled, and sends each vendor a cut-off summary.
+// update 66: as each customer answers "out of something" (or the 15 minutes run out), the vendor hears on WhatsApp what to pack,
+// with her new total. Only while WhatsApp lets ChopPool write freely (she messaged in the last 23 hours); her page always shows it.
+async function vendorShortUpdates() {
+  const { data: xs } = await db.from("order_shortages").select("id,order_id,kitchen_id,order_date,kind,name,status,swap_to,credited")
+    .neq("status", "waiting").gte("resolved_at", new Date(Date.now() - 2 * 36e5).toISOString()).eq("by_team", false).limit(200);
+  const byK: Record<string, any[]> = {};
+  for (const x of xs || []) if (!(await seen("washort:" + x.id))) (byK[x.kitchen_id] = byK[x.kitchen_id] || []).push(x);
+  for (const kid of Object.keys(byK)) {
+    const { data: k } = await db.from("kitchens").select("*").eq("id", kid).single();
+    if (!k || k.wa_alerts === false || k.wa_orders === false || !env("WHATSAPP_TOKEN")) { for (const x of byK[kid]) await once("washort:" + x.id); continue; }
+    const { data: os } = await db.from("orders").select("id,code,pool_id").in("id", byK[kid].map((x) => x.order_id));
+    const { data: ps } = await db.from("pools").select("id,site_id").in("id", (os || []).map((o: any) => o.pool_id));
+    const { data: sts } = await db.from("sites").select("id,name").in("id", (ps || []).map((p: any) => p.site_id));
+    const site = (o: any) => { const p = (ps || []).find((y: any) => y.id === o?.pool_id); return (sts || []).find((y: any) => y.id === p?.site_id)?.name || ""; };
+    const lines = byK[kid].map((x) => { const o = (os || []).find((y: any) => y.id === x.order_id);
+      return "*" + (o?.code || "") + "* " + site(o) + ": " + (x.status === "swapped" ? "pack " + x.swap_to + " instead of " + x.name : x.credited === "cancelled" ? "cancelled, don't pack it" : "don't pack " + x.name + " (refunded)"); });
+    const { data: mo } = await db.rpc("kitchen_day_money", { p_token: k.token, p_date: byK[kid][0].order_date });
+    const body = "Customer answers:\n" + lines.join("\n") + (mo ? "\n\nYou now receive *GHS " + Number(mo.receive).toFixed(2) + "*" : "");
+    for (const to of await vendorPhones(k)) {
+      const { count } = await db.from("wa_inbox").select("id", { count: "exact", head: true }).eq("phone", to).gte("created_at", new Date(Date.now() - 23 * 36e5).toISOString());
+      if (count) await waText(to, body);
+    }
+    for (const x of byK[kid]) await once("washort:" + x.id);
+  }
+}
+
 async function tick() {
   try { await db.rpc("shortage_expire"); } catch (_) { /* update 57: no answer in 15 minutes -> money back */ }
+  try { await vendorShortUpdates(); } catch (_) { /* before update 66 */ }
   await db.rpc("housekeeping");
   const { data: s } = await db.from("settings").select("*").eq("id", 1).single(); if (!s) return;
   const now = new Date(), today = now.toISOString().slice(0, 10), since = new Date(now.getTime() - 2 * 864e5).toISOString().slice(0, 10);
@@ -366,14 +423,19 @@ async function tick() {
     for (const kid of Object.keys(byK)) {
       if (!await once("summary:" + kid + ":" + today)) continue;
       const [{ data: k }, { data: os }] = await Promise.all([db.from("kitchens").select("*").eq("id", kid).single(),
-        db.from("orders").select("qty,special_request,status,item_name").in("pool_id", byK[kid].map((p: any) => p.id)).in("status", ["pending", "paid", "collected"])]);
+        db.from("orders").select("qty,special_request,status,item_name,addons,pool_id,created_at").in("pool_id", byK[kid].map((p: any) => p.id)).in("status", ["pending", "paid", "collected"])]);
       const n = (os || []).reduce((a: number, o: any) => a + o.qty, 0), sp = (os || []).filter((o: any) => o.special_request).length;
       const [h, m] = String(s.delivery_time).slice(0, 5).split(":").map(Number), ready = new Date(Date.UTC(2000, 0, 1, h, m - 30)).toISOString().slice(11, 16);
       if (k && n) {   // WhatsApp: the count by dish
         const by: Record<string, number> = {}; (os || []).forEach((o: any) => { by[o.item_name] = (by[o.item_name] || 0) + o.qty; });
         const list = Object.entries(by).sort((a, b) => b[1] - a[1]), dishes = list.slice(0, 4).map(([d, q]) => q + " " + d).join(", ") + (list.length > 4 ? " and more" : "");
-        await vendorWA(k, "closed:" + kid + ":" + today, "vendor_orders_closed", [k.public_name, mealsTxt(n), dishes, ampm(ready)],
-          "ChopPool: orders closed. " + mealsTxt(n) + " today (" + dishes + "). Ready by " + ampm(ready) + ".");
+        // update 66: per building, with [Get full list] (she replies, so the full list can follow as plain messages) and [Open packing list]
+        const paidOs = (os || []).filter((o: any) => ["paid", "collected"].includes(o.status) && !["quote_requested", "quoted"].includes(o.status));
+        const { data: sts } = await db.from("sites").select("id,name").in("id", byK[kid].map((p: any) => p.site_id)); const sNames: Record<string, string> = {}; (sts || []).forEach((x: any) => { sNames[x.id] = x.name; });
+        const nb = new Set(paidOs.map((o: any) => o.pool_id)).size, line = closedLine(byK[kid], paidOs, sNames) || dishes;
+        await vendorWA(k, "closed:" + kid + ":" + today, "vendor_orders_list", [k.public_name, mealsTxt(n) + " for " + nb + " building" + (nb === 1 ? "" : "s"), line, ampm(ready)],
+          "ChopPool: orders closed. " + mealsTxt(n) + " today (" + dishes + "). Ready by " + ampm(ready) + ".",
+          { max: 900, buttons: [{ payload: "L." + enc({ k: kid, d: today }) }, { url: k.token }], fallback: ["vendor_orders_closed", [k.public_name, mealsTxt(n), dishes, ampm(ready)]] });
       }
       if (k && n) await send(await kitchenSubs(k.id), "Orders closed: " + n + " meals", byK[kid].length + " pool" + (byK[kid].length > 1 ? "s" : "") + (sp ? ", " + sp + " custom order" + (sp > 1 ? "s" : "") : "") + ". Ready by " + ampm(ready) + ". Confirm the final batch on your page.", APP + "/#kitchen-" + k.token, "summary-" + kid);
     }

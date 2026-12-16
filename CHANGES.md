@@ -2,6 +2,16 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 16 Dec 2026 · Vendors run the day from WhatsApp, or the app (update 66)
+- Orders closed: new template `vendor_orders_list` ("Hi {name}, orders are closed for today: {5 meals for 2 buildings}. {per building, dishes and paid extras}. Ready by {time}.") with buttons [Get full list] (quick reply) and [Open packing list] (her page). Until Meta approves it, the old `vendor_orders_closed` goes out instead.
+- Get full list (or typing OK / LIST): one message per building, in pickup order: numbered packs by code with each price (extras priced separately), notes, swaps, building subtotal and a [Packed ✓] button. Then a summary: what to cook in total (count × price), today's money (food, ChopPool fee, items she didn't have, You receive) and [Confirm batch] [Out of something?]. Long lists split under WhatsApp's limits.
+- Confirm batch: every building to "Packing" for customers. Packed ✓: that building to "Food ready", rider told; before Confirm it does both in order; Undo for 10 minutes. Out of something?: pick the item from today's orders, see how many customers it affects, confirm; customers get the usual swap/refund choice and she gets each answer with her new total (while WhatsApp's 24-hour window is open). Opening the list confirms nothing. Same database functions as her page, so app and WhatsApp stay in sync.
+- Only registered vendor numbers (and branch owners) are acted on; every message is checked as really from Meta and handled once. Anyone else still gets the auto-reply. Other text from a vendor gets one short pointer (at most every 6 hours).
+- Vendor page: after cut-off, one "Confirm batch" for every building ("Orders are closed: N meals for 2 buildings. All set? …"); "You receive today" on the Make card; Your settings › WhatsApp › "Orders on WhatsApp" switch (off = no WhatsApp from ChopPool, app alerts only, with a reminder to turn alerts on). "More may come until …" no longer shows after the cut-off.
+- Database: kitchens.wa_orders, wa_inbox (server only), kitchen_wa / kitchen_wa_set, kitchen_unready (10 minutes), kitchen_day_money, wa_kitchens(phone) (server only).
+- Functions: sms (the Meta webhook now runs the vendor flow) and notify (new template, her switch, swap/refund updates). Albert: deploy both, set the webhook to the sms function with messages subscribed, add WHATSAPP_VERIFY_TOKEN and WHATSAPP_APP_SECRET, submit the template.
+- Tests: tests/db/t66.sql, tests/e2e/walist.js (message layout), tests/e2e/wahook.js (webhook end to end with fakes).
+
 ## 6 Dec 2026 · Wallet balances by day, and "Your 2026 with ChopPool" (update 65)
 - Admin › Wallets (owner): "Wallet balances for a day" with a date picker and Download balances. CSV: Day, Name, Email, Phone, Opening balance, Added, Used, Closing balance, plus "Total owed to customers". Worked out from wallet history, so any past day is exact.
 - Nightly file: the backup function answers {"kind":"wallets","day"} with the same CSV; the Google Apps Script (supabase/backup-apps-script.gs) saves yesterday's file at ~00:30 Accra in Drive › "ChopPool wallet balances" and emails if it fails. Albert: paste the new script, run setup once.

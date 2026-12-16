@@ -587,6 +587,9 @@ td select { padding: 6px 8px; width: auto; }
 .vmake .vmk > div { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; display: grid; gap: 2px; }
 .vmake .vmk b { font-size: 24px; font-family: var(--font-display); }
 .vmake .vmk span { font-size: 13.5px; color: var(--muted); }
+.vrecv { display: grid; gap: 2px; padding-top: 10px; border-top: 1px solid var(--line); }
+.vrecv > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-weight: 700; }
+.vrecv b { font-size: 20px; font-family: var(--font-display); }
 .vpool.vdone { opacity: .75; }
 .vfold summary { cursor: pointer; color: var(--muted); }
 .labels > div { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; background: var(--surface-2); border-radius: 14px; padding: 10px 12px; }
@@ -2064,6 +2067,8 @@ function makeDemoApi() {
     async vendorSetPhoto(token, itemId, url) { const k = byToken(kitchens, "token", token); const i = items.find(x => x.id === itemId && x.kitchen_id === k.id); if (!i) throw new Error("That dish is not on your menu."); i.photo_url = url; i.photo_status = "pending"; },
     async uploadPhoto(folder, blob) { return await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); }); },
     async kitchenTermsV(token) { const k = byToken(kitchens, "token", token); return k.terms_v ?? VENDOR_TERMS_V; },
+    async kitchenWa(token) { const k = byToken(kitchens, "token", token); return k.wa_orders !== false; },   // update 66
+    async kitchenWaSet(token, on) { const k = byToken(kitchens, "token", token); k.wa_orders = !!on; return !!on; },
     async kitchenAcceptTerms(token) { const k = byToken(kitchens, "token", token); k.fee_ack = kRate(k); k.fee_free_ack = kFree(k); k.terms_v = VENDOR_TERMS_V;
       pools.filter(p => p.kitchen_id === k.id && p.status === "waiting").forEach(p => { p.fee_rate = k.fee_ack; p.fee_free = k.fee_free_ack; }); return { rate: k.fee_ack, free: k.fee_free_ack }; },
     async vendorSetCapacity(token, pool, daily, noLimit) { const k = byToken(kitchens, "token", token);
@@ -2653,6 +2658,8 @@ function makeSupabaseApi() {
       try { return await rpc("request_site", { ...base, p_endpoint: ep }); } catch (e) { if (/function|p_endpoint/i.test(String(e.message || e))) return rpc("request_site", base); throw e; } },
     kitchenAcceptTerms: t => rpc("kitchen_accept_terms", { p_token: t }),
     async kitchenTermsV(t) { const r = await sb.rpc("kitchen_terms_v", { p_token: t }); return r.error ? null : r.data; },   // update 64
+    async kitchenWa(t) { const r = await sb.rpc("kitchen_wa", { p_token: t }); return r.error ? null : r.data !== false; },   // update 66 (null before it)
+    kitchenWaSet: (t, on) => rpc("kitchen_wa_set", { p_token: t, p_on: !!on }),
     vendorSetFree: (t, m, min) => rpc("vendor_set_free", { p_token: t, p_m: m, p_min: min }),
     vendorSetCapacity: (t, pool, daily, noLimit) => rpc("vendor_set_capacity", { p_token: t, p_pool: pool, p_daily: daily, p_no_limit: !!noLimit }),
     mergeSites: (from, into) => rpc("admin_merge_sites", { p_from: from, p_into: into }),
@@ -7841,7 +7848,7 @@ async function viewKitchen(token) {
   const dToday = opsDate(), dNext = orderDate(S.settings);
   let d = dToday, picked = false;
   const draw = async () => {
-    let K, N = null; const tvP = api.kitchenTermsV ? api.kitchenTermsV(token).catch(() => null) : Promise.resolve(null), d0 = d, shGet = x => api.kitchenShortages ? api.kitchenShortages(token, x).catch(() => ({ sold_out: [], shortages: [] })) : Promise.resolve({ sold_out: [], shortages: [] }), shP = shGet(d);
+    let K, N = null; const tvP = api.kitchenTermsV ? api.kitchenTermsV(token).catch(() => null) : Promise.resolve(null), waP = api.kitchenWa ? api.kitchenWa(token).catch(() => null) : Promise.resolve(null), d0 = d, shGet = x => api.kitchenShortages ? api.kitchenShortages(token, x).catch(() => ({ sold_out: [], shortages: [] })) : Promise.resolve({ sold_out: [], shortages: [] }), shP = shGet(d);
     try {
       K = await api.kitchenView(token, d);
       if (dNext !== dToday) {
@@ -7855,7 +7862,7 @@ async function viewKitchen(token) {
       picked = true;
     } catch (e) { $("#view").innerHTML = `<p class="card err">${esc(cleanErr(e))}</p>`; return; }
     const SH = await (d === d0 ? shP : shGet(d));
-    if (K.kitchen) K.kitchen.terms_v = await tvP;
+    if (K.kitchen) { K.kitchen.terms_v = await tvP; K.kitchen.wa_on = await waP; }
     const shOf = id => (SH.shortages || []).filter(x => x.order_id === id && x.kind !== "other");
     const shLines = g => g.flatMap(o => shOf(o.id)).map(x => x.status === "waiting" ? `<span class="pkshort w">Out of ${esc(x.name)} · waiting for the customer (${Math.max(1, Math.ceil((Date.parse(x.decide_by) - Date.now()) / 6e4))} min)</span>`
       : x.status === "swapped" ? `<span class="pkshort ok">Pack ${esc(x.swap_to)} instead of ${esc(x.name)}</span>` : x.credited === "cancelled" ? `<span class="pkshort bad">Cancelled: don't pack</span>` : `<span class="pkshort bad">Don't pack ${esc(x.name)} (refunded)</span>`).join("");
@@ -7887,7 +7894,8 @@ async function viewKitchen(token) {
       const sp = specials.filter(o => o.status === "quote_requested").length;
       if (sp) return { t: `Price ${sp} custom order${sp > 1 ? "s" : ""} by ${fmtTime(priceBy)}.`, go: "#specials", b: "Price now" };
       const st = s => pools.find(p => p.status === s);
-      if (afterCut && st("collecting")) return { t: "Orders are closed. Confirm the final batch.", go: "#pool-" + st("collecting").id, b: "Confirm batch" };
+      if (afterCut && st("collecting")) { const cp = pools.filter(p => p.status === "collecting"), m = cp.reduce((t, p) => t + p.orders.filter(o => o.paid).reduce((a, o) => a + o.qty, 0), 0);
+        return { t: "Orders are closed: " + m + " meal" + (m === 1 ? "" : "s") + (cp.length > 1 ? " for " + cp.length + " buildings" : "") + ". All set? Confirm to let customers know you're packing.", go: "", b: "Confirm batch", all: true }; }
       if (st("accepted")) return { t: "Pack each order and tick it off. Tap All packed when the bag is ready.", go: "#pool-" + st("accepted").id, b: "Go to packing list" };
       if ((k.delivery_mode === "runner") && (st("ready") || st("picked_up") || st("arriving"))) { const p = st("ready") || st("picked_up") || st("arriving"); return { t: p.status === "ready" ? "Send your runner off with the bag." : "Your runner is on the way.", go: "#pool-" + p.id, b: "Go to order" }; }
       if (st("ready")) return { t: "Food is packed. The rider is on the way to you.", go: "", b: "" };
@@ -7905,14 +7913,14 @@ async function viewKitchen(token) {
             <div class="qbtns"><button class="btn">${o.status === "quoted" ? "Update price" : "Send price"}</button><button class="ghost" type="button" data-decline="${esc(o.id)}">Can't do this</button></div></form>`;
     // New fee terms to accept while already cooking: shown up top, not inside the settings fold
     const termsTop = termsNeed(k) && (k.open || k.paused) ? `<section class="card stack" style="border-color:var(--accent)">${termsBox(k, K.menu)}${feeNeed(k) && (k.auto_days || []).length ? `<p class="small" style="font-weight:600">Your automatic cooking days are paused until you accept the new terms.</p>` : ""}<button class="btn wide" id="acceptTermsOnly">Accept the new terms</button></section>` : "";
-    const settingsHtml = `${autoCard(k, d)}${poolCard(k)}${freeCard(k)}`;
+    const settingsHtml = `${autoCard(k, d)}${waCard(k)}${poolCard(k)}${freeCard(k)}`;
     $("#view").innerHTML = `
       <header class="topzone pagetop"><div class="pagehead"><div class="pagebrand">${LOGO(30)}<p class="brand" style="font-size:18px">ChopPool vendor</p></div><span class="hbtns">${alertBtn("vendor")}${fbBtn("vendor")}${themeBtn()}</span></div><h1>${esc(k.name)}</h1>
         <p class="muted">${fmtDate(d)} · ready by ${fmtTime(minus(S.settings.delivery_time, 30))} · ${k.no_daily_limit ? used + " meal" + (used === 1 ? "" : "s") + " so far" : used + " of " + k.capacity + " meals"} · ${k.delivery_mode === "runner" ? "you deliver with your own runner" : "a ChopPool rider collects"}</p></header>
       ${branchSlot(token)}
       ${dayTabs}
       ${termsTop}
-      ${nextUp.go === "#cookCard" || (k.paused && !k.open) ? "" : `<section class="card nextup" aria-live="polite"><p>${esc(nextUp.t)}</p>${nextUp.b ? `<button class="btn wide" data-jump="${esc(nextUp.go)}">${esc(nextUp.b)}</button>` : ""}</section>`}
+      ${nextUp.go === "#cookCard" || (k.paused && !k.open) ? "" : `<section class="card nextup" aria-live="polite"><p>${esc(nextUp.t)}</p>${nextUp.b ? nextUp.all ? `<button class="btn wide" data-kall>${esc(nextUp.b)}</button>` : `<button class="btn wide" data-jump="${esc(nextUp.go)}">${esc(nextUp.b)}</button>` : ""}</section>`}
       ${k.open && K.menu.length ? `<section class="card soldcard row" style="gap:10px;flex-wrap:nowrap"><span class="small">${soldNames.length ? `<strong>Sold out ${dayLabel(d)}:</strong> ${esc(soldNames.join(", "))}` : "Run out of a dish or an extra?"}</span><button type="button" class="ghost" data-soldout style="padding:8px 14px">${soldNames.length ? "Change" : "Sold out"}</button></section>` : ""}
       ${k.open || (closedToday && !waiting.length) ? "" : k.paused ? `<section class="card"><h2>You're not cooking ${dayLabel(d)}</h2><p class="small muted">Customers can't order from you for ${fmtDate(d)}.</p><button class="ghost wide" id="unpause">I'm cooking ${dayLabel(d)} after all</button></section>`
         : `<section class="card" id="cookCard" style="border-color:var(--accent)"><h2>${waiting.length ? "Customers are waiting for you" : "Are you cooking " + dayLabel(d) + "?"}</h2>
@@ -7932,7 +7940,11 @@ async function viewKitchen(token) {
         return `<section class="card vmake"><div class="top"><h2>Make ${dayLabel(d)}</h2><span class="small muted">ready by <strong style="color:var(--accent)">${fmtTime(minus(S.settings.delivery_time, 30))}</strong></span></div>
           <div class="vmk">${Object.entries(t).sort((a, b) => b[1] - a[1]).map(([nm, q]) => `<div><b class="num">${q}</b><span>${esc(nm)}</span></div>`).join("")}</div>
           ${xList.length ? `<div class="vmx"><span class="small muted">Extras</span><div>${xList.join("")}</div></div>` : ""}
-          <p class="small muted">${meals} meal${meals === 1 ? "" : "s"} · ${act.length} building${act.length === 1 ? "" : "s"} · ${packs} pack${packs === 1 ? "" : "s"}${wait.n ? ` · ${wait.n} more waiting for payment` : ""}${act.some(p => p.status === "collecting") ? ` · more may come until ${fmtTime(S.settings.cutoff)}` : ""}</p></section>`; })()}
+          <p class="small muted">${meals} meal${meals === 1 ? "" : "s"} · ${act.length} building${act.length === 1 ? "" : "s"} · ${packs} pack${packs === 1 ? "" : "s"}${wait.n ? ` · ${wait.n} more waiting for payment` : ""}${act.some(p => p.status === "collecting") && !afterCut ? ` · more may come until ${fmtTime(S.settings.cutoff)}` : ""}</p>${(() => {
+            // update 66: the day's money, same sums as each building's card and her WhatsApp summary
+            const live = pools.filter(p => !["waiting", "cancelled"].includes(p.status)), food = live.reduce((t, p) => t + p.orders.filter(o => o.paid).reduce((a, o) => a + (Number(o.quote_price ?? o.unit_price) + Number(o.addons_total || 0)) * o.qty, 0), 0);
+            const fee = live.reduce((t, p) => t + Number(p.fee || 0), 0), short = (SH.shortages || []).reduce((t, x) => t + Number(x.deduction || 0), 0); if (!(food > 0)) return "";
+            return `<div class="vrecv"><div><span>You receive ${dayLabel(d)}</span><b class="num">${money(food - fee - short)}</b></div><span class="small muted">Food ${money(food)}${fee > 0 ? ` · ChopPool fee −${money(fee)}` : ""}${short > 0 ? ` · items you didn't have −${money(short)}` : ""}</span></div>`; })()}</section>`; })()}
       ${pools.map(p => {
         const tally = {}; p.orders.filter(o => !o.special_request || o.status !== "quote_requested").forEach(o => { const key = o.item_name + (o.addons?.length ? " (" + addonPriced(o.addons) + ")" : "") + (o.special_request ? " · Custom: " + o.special_request : ""); tally[key] = (tally[key] || 0) + o.qty; });
         const n = p.orders.reduce((a, o) => a + o.qty, 0);
@@ -7994,6 +8006,8 @@ async function viewKitchen(token) {
       const del = e.target.closest("[data-ddel]"); if (!del) return; if (del.disabled) return; del.disabled = true;
       try { await api.vendorDiscountSet(token, del.dataset.ddel, 0); toast("Discount removed. Customers there see your full prices."); draw(); } catch (er) { del.disabled = false; toast(cleanErr(er)); } });
     $("#listMe")?.addEventListener("click", () => openListingForm(token, k));
+    $("#waOn")?.addEventListener("change", async e => { const on = e.target.checked; e.target.disabled = true;
+      try { await api.kitchenWaSet(token, on); toast(on ? "WhatsApp messages on." : "WhatsApp messages off. You'll get alerts in the app."); draw(); } catch (er) { e.target.checked = !on; e.target.disabled = false; toast(cleanErr(er)); } });
     // Always cooking: weekdays that open automatically; one-tap pause for a single day
     const saveAuto = async list => { try { await api.kitchenSetAuto(token, list); notifyServer({ kitchen_token: token, date: d }); toast(list.length ? "You cook " + daysText(list) + ". Pools open straight away on those days." : "No days ticked. Confirm each day instead."); draw(); } catch (e) { toast(cleanErr(e)); } };
     let autoT = null; $("#autoDays")?.addEventListener("autochange", e => { const days = pickedDays(e.target.closest("[data-autopick]")); clearTimeout(autoT); autoT = setTimeout(() => saveAuto(days), 700); });
@@ -8037,6 +8051,12 @@ async function viewKitchen(token) {
     const so = e.target.closest("[data-soldout]"); if (so && S.kctx) return openSoldOut(token, S.kctx, so.dataset.soldout === "out");
     const jump = e.target.closest("[data-jump]");
     if (jump) { const t = jump.dataset.jump && $(jump.dataset.jump); if (t) { t.scrollIntoView({ behavior: "smooth", block: "start" }); const f = t.querySelector("input, button.btn"); setTimeout(() => f?.focus({ preventScroll: true }), 450); } return; }
+    // update 66: Confirm batch for every building at once (customers see "Packing")
+    const all = e.target.closest("[data-kall]");
+    if (all) { if (all.disabled) return; all.disabled = true;
+      try { for (const p of (S.kctx?.pools || []).filter(x => x.status === "collecting")) { await api.kitchenUpdate(token, p.id, "accepted"); notifyServer({ pool_id: p.id }); }
+        toast("Batch confirmed. Customers know you're packing."); draw(); } catch (err) { all.disabled = false; toast(cleanErr(err)); draw(); }
+      return; }
     const dec = e.target.closest("[data-decline]");
     if (dec) {
       openSheet(`${sheetHead("Can't do this request?", "The customer is told and can order the standard meal instead. Nothing is charged.")}
@@ -8125,6 +8145,14 @@ function termsBox(k, menu) {
 const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" })[n % 10] || "th");
 // Free delivery by the vendor's own runner, up to a distance the vendor picks (the admin sets the furthest allowed)
 // Meals per pool (one delivery) and per day, or no daily limit
+// update 66: her own switch for ChopPool's WhatsApp messages (the order list, Confirm batch, Packed). Off: app alerts only.
+function waCard(k) {
+  if (k.wa_on == null) return "";   // before database update 66
+  const noAlerts = !k.wa_on && !("Notification" in window && Notification.permission === "granted");
+  return `<section class="card stack" style="gap:10px"><div style="display:grid;gap:2px"><strong>WhatsApp</strong><span class="small muted">Get your order list, Confirm batch and Packed on WhatsApp. Off: you get alerts in the app and do it all on this page.</span></div>
+    <label class="switch"><span>Orders on WhatsApp</span><input type="checkbox" id="waOn"${k.wa_on ? " checked" : ""}></label>
+    ${noAlerts ? `<p class="small" style="margin:0;font-weight:600">Turn on alerts at the top of this page so you don't miss new orders.</p>` : ""}</section>`;
+}
 function poolCard(k) {
   if (k.pool_ceiling == null) return "";   // before database update 28
   const def = Number(k.pool_default || 10), ceil = Number(k.pool_ceiling || 15), cur = Number(k.pool_size || def), opts = [];
