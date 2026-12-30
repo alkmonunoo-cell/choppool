@@ -1,0 +1,10 @@
+const { chromium, phone, ok } = require('./h');
+(async () => { const b = await chromium.launch(); const p = await phone(b, { time: '2026-11-09T09:00:00Z', hash: '#vendor-setup-demov2' }); await p.waitForTimeout(1200);
+  await p.evaluate(() => { S.settings.tester_terms_on = false; localStorage.removeItem('cp_vendor'); location.hash = '#home'; }); await p.waitForTimeout(600);
+  await p.evaluate(() => { location.hash = '#vendor-setup-demov2'; }); await p.waitForTimeout(1800);
+  const r = await p.evaluate(async () => { let tok = 'none'; api.scanMenu = async (img, t) => { tok = t; return { dishes: [{ name: 'Waakye', price: 30 }] }; };
+    const z = document.querySelector('[data-medit="setup"] .mscan'); if (!z) return { z: false, txt: document.querySelector('#view').innerText.slice(0, 200) };
+    menuDrop = new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0))], 'm.png', { type: 'image/png' });
+    z.click(); await new Promise(r => setTimeout(r, 1500)); return { z: true, tok, sheet: ((document.querySelector('#sheet') || {}).innerText || '').slice(0, 30) }; });
+  ok(r.z && r.tok === 'demov2' && /We found 1 dish/.test(r.sheet), 'b14', 'team form link (#vendor-setup): Upload your menu works with her link, no sign-in', JSON.stringify(r));
+  console.log(p.errs); await b.close(); })();

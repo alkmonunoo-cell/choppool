@@ -2,6 +2,9 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 30 Dec 2026 · Upload your menu on the team's vendor form
+- Fixed: on the vendor form the team sends (the "Fill in the form" link, #vendor-setup-…), "Upload your menu" asked to sign in. It now uses the vendor's own link, like the invite setup. No database or function change. Test: tests/e2e/b68b.js.
+
 ## 30 Dec 2026 · Vendor link: automatic sending on hold
 - "Send link" on a vendor opens your own WhatsApp with the message ready again (as before update 68). Sending from the ChopPool number costs per message, so it's on hold; the sms function keeps the vendor_link action unused, and the vendor_page_link template isn't needed yet. No database change.
 

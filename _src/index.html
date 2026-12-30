@@ -6361,7 +6361,7 @@ document.addEventListener("drop", e => { const z = e.target.closest && e.target.
 function startMenuScan(root, o) {
   const ctx = root ? root.dataset.medit : "";
   // Her setup link or her page: the vendor's own link lets the menu reader work without signing in
-  const token = o ? o.token : ctx.startsWith("vendor:") ? ctx.slice(7) : ctx === "setup" ? (decodeURIComponent((location.hash.match(/^#vstart-(.+)$/) || [])[1] || "") || vendorToken() || "") : "";
+  const token = o ? o.token : ctx.startsWith("vendor:") ? ctx.slice(7) : ctx === "setup" ? ((root && root.dataset.tok) || decodeURIComponent((location.hash.match(/^#(?:vstart|vendor-setup)-(.+)$/) || [])[1] || "") || vendorToken() || "") : "";
   const read = async f => { if (!f) return;
     openSheet(`${sheetHead("Reading your menu…", "This takes a few seconds")}<div class="scanwait"><span class="spin"></span></div>`);
     let R; try { R = await api.scanMenu(await shrinkForScan(f), token); } catch (er) { closeSheet(); return toast(cleanErr(er)); }
@@ -8550,7 +8550,7 @@ async function viewVendorSetup(token) {
         <div><label for="vsAddr">Area or landmark (optional)</label><input id="vsAddr" value="${esc(d.address || "")}" placeholder="Osu, near the Danquah Circle"></div></section>
       <section class="card stack"><h2>When you cook</h2>${autoPicker(d.auto_days || [])}
         <div><label for="vsCap">Meals you can make for lunch</label><input id="vsCap" inputmode="numeric" value="${esc(d.capacity || 30)}"></div></section>
-      <section class="card stack"><h2>Your menu</h2><p class="small muted">Add each dish with its price, and any extras customers can add.</p>${menuEditor(d.items || [], "setup", false)}</section>
+      <section class="card stack"><h2>Your menu</h2><p class="small muted">Add each dish with its price, and any extras customers can add.</p>${menuEditor(d.items || [], "setup", false).replace('data-medit="setup"', 'data-medit="setup" data-tok="' + esc(token) + '"')}</section>
       <section class="card stack"><h2>Getting paid</h2>
         <div class="grid2"><div><label for="vsMomo">Mobile money number we pay you on</label><input id="vsMomo" inputmode="tel" value="${esc(fmtPhone(d.payout_momo || ""))}" placeholder="024 123 4567"></div>
           <div><label for="vsNet">Network</label><select id="vsNet">${NETWORKS_MOMO.map(n => `<option${d.payout_network === n ? " selected" : ""}>${n}</option>`).join("")}</select></div></div>
