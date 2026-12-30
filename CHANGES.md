@@ -2,6 +2,9 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 30 Dec 2026 · Show password eye removed
+- Reverted the eye button added earlier today: phones already show their own show-password eye, so two appeared and clashed. Back to update 67 exactly. No database change.
+
 ## 30 Dec 2026 · Test vendor, "Near you" distance, ChopPoolers threshold (update 67)
 - "Near you" in the building picker lists only ChopPool buildings within a set distance (default 400 m; before, the 5 closest at any distance). "Already on ChopPool nearby" when adding a building uses the same distance (was 600 m). None in range: "No ChopPool buildings within 400 m. Search for yours or pin it on the map."
 - "N ChopPoolers here" shows from a set number of different paying customers in the last 30 days (default 5, as before).
