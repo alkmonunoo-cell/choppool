@@ -30,6 +30,7 @@ Rules:
 - If one dish has several sizes or prices (e.g. "Jollof 30/40", "small 25, big 35"), list each as its own dish: "Jollof (small)", "Jollof (big)".
 - Prices are numbers only (no GHS, no ¢). If a price is a range or unreadable, use the lowest readable number and add the dish name to "unsure".
 - Keep the vendor's own names, with normal spelling and capitals. Don't invent dishes or prices that aren't on the menu.
+- If the menu groups dishes under headings (e.g. "Starters", "Rice meals", "Soups", "Local dishes"), give each dish its heading in "section", as written (short, normal capitals). Leave "section" out when there are no headings. List dishes in the order they appear.
 - Skip drinks only if there is no price. Skip phone numbers, opening hours and slogans.
 If the photo isn't a menu, return no dishes and say why in "note".`;
 
@@ -40,7 +41,7 @@ const TOOL = {
     type: "object",
     properties: {
       dishes: { type: "array", items: { type: "object", properties: {
-        name: { type: "string" }, price: { type: "number" },
+        name: { type: "string" }, price: { type: "number" }, section: { type: "string", description: "The menu heading this dish is under, if any" },
         extras: { type: "array", items: { type: "object", properties: { name: { type: "string" }, price: { type: "number" } }, required: ["name", "price"] } },
       }, required: ["name", "price"] } },
       unsure: { type: "array", items: { type: "string" }, description: "Dish or extra names whose price was hard to read" },
@@ -101,7 +102,7 @@ Deno.serve(async (req) => {
   if ((count || 0) >= limit) return fail("That's a lot of menu photos today. Type the rest, or try again tomorrow.", 429);
 
   // Read the menu
-  let out: { dishes?: { name: string; price: number; extras?: { name: string; price: number }[] }[]; unsure?: string[]; note?: string } = {};
+  let out: { dishes?: { name: string; price: number; section?: string; extras?: { name: string; price: number }[] }[]; unsure?: string[]; note?: string } = {};
   try {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
@@ -125,7 +126,7 @@ Deno.serve(async (req) => {
   // Tidy and cap what comes back
   const seen = new Set<string>();
   const dishes = (out.dishes || []).map(d => ({
-    name: clean(d.name, 60), price: price(d.price),
+    name: clean(d.name, 60), price: price(d.price), section: clean(d.section, 30),
     extras: (d.extras || []).map(x => ({ name: clean(x.name, 40), price: price(x.price) })).filter(x => x.name.length >= 2).slice(0, 20),
   })).filter(d => d.name.length >= 2 && !seen.has(d.name.toLowerCase()) && seen.add(d.name.toLowerCase())).slice(0, 40);
   await db.from("menu_scans").insert({ who, kitchen_id: kitchenId, dishes: dishes.length, ok: true });

@@ -670,6 +670,11 @@ form[data-form="kitchen"] [data-msave] { display: none; }
 .mphoto .cam { position: absolute; right: 2px; bottom: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
 .mphoto.busy { opacity: .5; pointer-events: none; }
 .mmeta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ttag { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: #F5B63A; color: #3A2300; font: 800 11px/1.5 var(--font-body); vertical-align: middle; white-space: nowrap; }
+.msec { margin-left: 60px; width: calc(100% - 60px); padding: 7px 10px; font-size: 13.5px; min-height: 0; }
+.vjump { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 2px -16px 0; padding: 4px 16px 2px; } .vjump::-webkit-scrollbar { display: none; }
+.vjump button { flex: none; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 700 13px var(--font-body); }
+.scansec { margin: 10px 0 0; font: 800 13px var(--font-body); color: var(--muted); }
 .mmeta select { width: auto; }
 .mextras { display: grid; gap: 6px; padding-left: 60px; }
 .mextra { display: grid; grid-template-columns: 28px 28px minmax(0, 1fr) 84px 32px; gap: 8px; align-items: center; position: relative; }
@@ -1413,15 +1418,16 @@ function makeDemoApi() {
     { id: "v1", name: "Sister Ama Waakye", public_name: "Sister Ama Waakye", tagline: "Added by a customer", address: "Behind the main gate", lat: 5.6360, lng: -0.1610, whatsapp: "0240000009", capacity: 30, delivery_mode: "runner", site_id: "s3", added_by_customer: true, token: "demov1", active: true }
   ];
   const items = [
-    { id: "i1", kitchen_id: "k1", name: "Jollof rice with grilled chicken", price: 65, addons: [{ name: "Extra chicken", price: 15 }, { name: "Extra spicy", price: 0 }, { name: "No pepper", price: 0 }] },
-    { id: "i2", kitchen_id: "k1", name: "Waakye with egg, gari and shito", price: 45, addons: [{ name: "Add wele", price: 8 }, { name: "No shito", price: 0 }] },
-    { id: "i3", kitchen_id: "k1", name: "Banku with grilled tilapia", price: 80, addons: [{ name: "Extra banku", price: 5 }, { name: "Mild pepper", price: 0 }] },
+    { id: "i1", kitchen_id: "k1", name: "Jollof rice with grilled chicken", section: "Rice meals", price: 65, addons: [{ name: "Extra chicken", price: 15 }, { name: "Extra spicy", price: 0 }, { name: "No pepper", price: 0 }] },
+    { id: "i2", kitchen_id: "k1", name: "Waakye with egg, gari and shito", section: "Rice meals", price: 45, addons: [{ name: "Add wele", price: 8 }, { name: "No shito", price: 0 }] },
+    { id: "i3", kitchen_id: "k1", name: "Banku with grilled tilapia", section: "Local dishes", price: 80, addons: [{ name: "Extra banku", price: 5 }, { name: "Mild pepper", price: 0 }] },
     { id: "i4", kitchen_id: "k2", name: "Chicken avocado salad", price: 70, addons: [{ name: "Dressing on the side", price: 0 }] },
     { id: "i5", kitchen_id: "k2", name: "Beef suya wrap", price: 55, addons: [{ name: "Extra suya", price: 12 }] },
     { id: "i6", kitchen_id: "k2", name: "Veggie fried rice bowl", price: 50, addons: [{ name: "Add egg", price: 5 }] },
     { id: "i7", kitchen_id: "v1", name: "Waakye full (egg, wele, gari)", price: 30, addons: [] },
     { id: "i8", kitchen_id: "v1", name: "Gob3 with plantain", price: 25, addons: [] }
   ];
+  items.forEach(i => { if (!("section" in i)) i.section = null; });
   const riders = [{ id: "r1", name: "Kwame (example rider)", phone: "0240000003", token: "demor1", active: true }];
   [...sites, ...kitchens, ...riders].forEach((x, n) => { if (!x.created_at) x.created_at = new Date(Date.now() - (40 - n * 3) * 864e5).toISOString(); });
   const pools = [], orders = [], days = [], ledger = [], users = [], profiles = [], reviews = [], waiters = [], feedback = [], accepts = [], priceReqs = [];
@@ -1892,7 +1898,7 @@ function makeDemoApi() {
           has_pin: hasPin(k), free_m: k.free_m || null, free_min: k.free_min || 0, free_max_m: settings.free_max_m, fee_ack: Number(k.fee_ack || 0), fee_free_ack: Number(k.fee_free_ack ?? 5),
           fee_rate: kRate(k), fee_free: kFree(k), fee_own: !!k.fee_own, next_day_confirm_by: settings.next_day_confirm_by,
           discounts: discounts.filter(d => d.kitchen_id === k.id).map(d => ({ site_id: d.site_id, name: (sites.find(x => x.id === d.site_id) || {}).name, pct: d.pct })).sort((a, b) => a.name < b.name ? -1 : 1) },
-        menu: items.filter(i => i.kitchen_id === k.id && i.active !== false).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)).map(i => ({ id: i.id, name: i.name, price: i.price, addons: i.addons || [], photo_url: i.photo_url || null, icon: i.icon || null })),
+        menu: items.filter(i => i.kitchen_id === k.id && i.active !== false).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)).map(i => ({ id: i.id, name: i.name, price: i.price, section: i.section || null, addons: i.addons || [], photo_url: i.photo_url || null, icon: i.icon || null })),
         pools: pools.filter(p => p.kitchen_id === k.id && p.order_date === date && p.status !== "cancelled" && meals(p.id) > 0
           && (p.live_at || orders.some(o => o.pool_id === p.id && ["quote_requested", "quoted"].includes(o.status)))).map(p => {
           const si = sites.find(s => s.id === p.site_id);
@@ -1983,8 +1989,8 @@ function makeDemoApi() {
           return { saved: sum(() => true), month: sum(x => String(x.created_at).slice(0, 7) === mk), last_month: sum(x => String(x.created_at).slice(0, 7) === lk), month_key: mk }; })() }; },
     async menuKeyCheck() { return { ok: true }; },
     async scanMenu(image, token) { await new Promise(r => setTimeout(r, 900));
-      return { dishes: [{ name: "Waakye", price: 30, extras: [{ name: "Egg", price: 5 }, { name: "Fish", price: 10 }, { name: "Wele", price: 8 }] }, { name: "Jollof (small)", price: 25, extras: [{ name: "Chicken", price: 15 }] },
-        { name: "Jollof (big)", price: 35, extras: [{ name: "Chicken", price: 15 }] }, { name: "Banku and tilapia", price: 60, extras: [] }], unsure: ["Banku and tilapia"], note: "" }; },
+      return { dishes: [{ name: "Waakye", section: "Rice meals", price: 30, extras: [{ name: "Egg", price: 5 }, { name: "Fish", price: 10 }, { name: "Wele", price: 8 }] }, { name: "Jollof (small)", section: "Rice meals", price: 25, extras: [{ name: "Chicken", price: 15 }] },
+        { name: "Jollof (big)", section: "Rice meals", price: 35, extras: [{ name: "Chicken", price: 15 }] }, { name: "Banku and tilapia", section: "Local dishes", price: 60, extras: [] }], unsure: ["Banku and tilapia"], note: "" }; },
     async soldOutList(d) { return soldOut.filter(x => x.order_date === d).map(x => ({ item_id: x.item_id, addon: x.addon })); },
     async kitchenSoldOut(t, item, addon, on, d) { const k = byToken(kitchens, "token", t), m = items.find(i => i.id === item && i.kitchen_id === k.id); if (!m) throw new Error("Not on your menu.");
       d = d || orderDate(settings); const i = soldOut.findIndex(x => x.item_id === item && x.addon === (addon || "") && x.order_date === d);
@@ -2157,10 +2163,10 @@ function makeDemoApi() {
         if (o) {
           let price = Number(it.price) > 0 ? Number(it.price) : o.price;
           if (waitingDish) { priceReqs.filter(r => r.item_id === o.id && r.kind === "new_dish" && r.status === "pending").forEach(r => { r.new_price = price; r.name = it.name || r.name; });
-            Object.assign(o, { name: it.name || o.name, price, addons: add ? add.map(({ pending, ...x }) => x) : o.addons, active: false, sort_order: pos + 1 }); return; }
+            Object.assign(o, { name: it.name || o.name, price, addons: add ? add.map(({ pending, ...x }) => x) : o.addons, active: false, sort_order: pos + 1, ...("section" in it ? { section: String(it.section || "").trim().slice(0, 30) || null } : {}) }); return; }
           if (price > o.price) { req(o.id, "dish", it.name || o.name, o.price, price); price = o.price; }
-          Object.assign(o, { name: it.name || o.name, price, active: it.active !== false, sort_order: pos + 1 }); if (add) o.addons = add;
-        } else if ((it.name || "").trim().length >= 2 && Number(it.price) > 0) { const id = "i" + uid(); items.push({ id, kitchen_id: k.id, name: it.name.trim(), price: Number(it.price), addons: (add || []).map(({ pending, ...x }) => x), active: false, sort_order: pos + 1 }); req(id, "new_dish", it.name.trim(), null, Number(it.price)); }
+          Object.assign(o, { name: it.name || o.name, price, active: it.active !== false, sort_order: pos + 1 }); if (add) o.addons = add; if ("section" in it) o.section = String(it.section || "").trim().slice(0, 30) || null;
+        } else if ((it.name || "").trim().length >= 2 && Number(it.price) > 0) { const id = "i" + uid(); items.push({ id, kitchen_id: k.id, name: it.name.trim(), price: Number(it.price), addons: (add || []).map(({ pending, ...x }) => x), active: false, sort_order: pos + 1, section: String(it.section || "").trim().slice(0, 30) || null }); req(id, "new_dish", it.name.trim(), null, Number(it.price)); }
       });
     },
     async vendorPriceRequests(token) { const k = byToken(kitchens, "token", token); return k ? priceReqs.filter(r => r.kitchen_id === k.id && r.status !== "replaced") : []; },
@@ -2310,7 +2316,7 @@ function makeDemoApi() {
         auto_days: k.auto_days || null, capacity: k.capacity, payout_momo: k.payout_momo || null, payout_network: k.payout_network || null,
         invited: !!k.added_by_customer, suggested: k.suggested_dishes || [], wants_wider: !!k.wants_wider, setup_help: !!k.setup_help, has_pin: !!k.parent_id || !!(vauth[k.id] || {}).pin,
         branch: !!k.parent_id, near: (sites.find(x => x.id === k.site_id) || {}).name || null,
-        items: items.filter(i => i.kitchen_id === k.id).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)).map(i => ({ id: i.id, name: i.name, price: i.price, addons: i.addons || [], icon: i.icon || null })) }; },
+        items: items.filter(i => i.kitchen_id === k.id).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)).map(i => ({ id: i.id, name: i.name, price: i.price, addons: i.addons || [], icon: i.icon || null, section: i.section || null })) }; },
     async vendorSetupSave(t, d, list, submit) { const k = kitchens.find(x => x.token === t && !x.archived); if (!k) throw new Error("This link is not valid. Ask ChopPool for a new one.");
       if (!k.setup_status) throw new Error("Your page is already live. Open your vendor page to make changes.");
       const wa = String(d.whatsapp || "").replace(/\D/g, ""), mo = String(d.payout_momo || "").replace(/\D/g, "");
@@ -2320,7 +2326,7 @@ function makeDemoApi() {
         payout_momo: mo || null, payout_network: d.payout_network || null });
       if (Array.isArray(list)) { for (let n = items.length - 1; n >= 0; n--) if (items[n].kitchen_id === k.id) items.splice(n, 1);
         list.filter(x => String(x.name || "").trim().length >= 2 && Number(x.price) > 0).forEach(x => items.push({ id: "i" + uid(), kitchen_id: k.id, name: x.name.trim(), price: Math.round(Number(x.price) * 100) / 100,
-          addons: (x.addons || []).filter(a => String(a.name || "").trim().length >= 2).map(a => ({ name: a.name.trim(), price: Math.max(0, Number(a.price) || 0), ...(a.off ? { off: true } : {}), ...(String(a.group || "").trim().length >= 2 ? { group: String(a.group).trim().slice(0, 40) } : {}) })), icon: x.icon || null, active: true, sort_order: items.filter(i => i.kitchen_id === k.id).length + 1 })); }
+          addons: (x.addons || []).filter(a => String(a.name || "").trim().length >= 2).map(a => ({ name: a.name.trim(), price: Math.max(0, Number(a.price) || 0), ...(a.off ? { off: true } : {}), ...(String(a.group || "").trim().length >= 2 ? { group: String(a.group).trim().slice(0, 40) } : {}) })), icon: x.icon || null, section: String(x.section || "").trim().slice(0, 30) || null, active: true, sort_order: items.filter(i => i.kitchen_id === k.id).length + 1 })); }
       const n = items.filter(i => i.kitchen_id === k.id).length;
       if (submit) { if (!k.public_name || k.public_name.length < 2) throw new Error("Add your business name."); if (!k.whatsapp) throw new Error("Add your WhatsApp number.");
         if (k.lat == null) throw new Error("Show where you cook on the map."); if (!n) throw new Error("Add at least one dish with its price."); if (!k.payout_momo) throw new Error("Add the mobile money number we pay you on.");
@@ -4048,7 +4054,7 @@ function renderKitchensAnywhere(el) {
   $("#kitchensSub").textContent = "Top-rated vendors across Accra. Choose your building to see delivery prices and pools.";
   const list = S.menus.filter(k => !k.site_id && sameTest(k)).sort((a, b) => rank(b) - rank(a)).slice(0, S.allKitchens ? 99 : 8);
   el.innerHTML = kGroup("top", "Top-rated across Accra", list.length, list.map(k => { const dishes = S.items.filter(it => it.kitchen_id === k.id), st = menuState(k);
-    return `<article class="kcard">${photoHead(k, menuIndex(k.id), `<div class="ptitle"><strong>${esc(k.public_name)}</strong><span>${esc(k.tagline || "")}</span></div>`, true)}
+    return `<article class="kcard">${photoHead(k, menuIndex(k.id), `<div class="ptitle"><strong>${esc(k.public_name)}${testTag(k)}</strong><span>${esc(k.tagline || "")}</span></div>`, true)}
       <div class="kbody">${st.open || scoreLine(k) ? `<div class="row" style="justify-content:flex-start;gap:6px;flex-wrap:wrap">${st.open ? pill("Cooking " + dayLabel(S.date), "ok") : ""}${scoreLine(k)}</div>` : ""}
       <div class="dishline">${dishes.slice(0, 3).map(x => `<span>${esc(x.name)} · ${money(x.price)}</span>`).join("")}${dishes.length > 3 ? `<span>+${dishes.length - 3} more</span>` : ""}</div>
       <button class="ghost wide" data-menu="${esc(k.id)}">${ICON.pin} Choose your building to see delivery</button></div></article>`; }).join(""))
@@ -4198,12 +4204,12 @@ function vendorTile(k, nearest) {
   const v = vInfo(k), i = menuIndex(k.id);
   const badge = v.st.full ? `<span class="vbadge bad">${v.st.off ? "Not cooking" : "Fully booked"}</span>` : v.st.waiting ? `<span class="vbadge">Waiting to confirm</span>` : v.active ? `<span class="vbadge ok">${v.p.meals} in a pool</span>` : "";
   return `<button class="vtile" data-vendor="${esc(k.id)}"><span class="vph" style="background:${tint(i)}">${badge}${nearest ? `<span class="vnear">Nearest</span>` : ""}${plate(topDish(k.id), k.id)}</span>
-    <span class="vb"><strong>${esc(k.public_name)}</strong>${discBadge(k, " inl")}<span class="vmeta">${rateHtml(k)}${v.km != null ? ` · ${kmText(v.km)}` : ""}</span><span class="vdl${S.noSite || v.st.full ? " dim" : ""}">${esc(v.dl)}</span></span></button>`;
+    <span class="vb"><strong>${esc(k.public_name)}</strong>${testTag(k)}${discBadge(k, " inl")}<span class="vmeta">${rateHtml(k)}${v.km != null ? ` · ${kmText(v.km)}` : ""}</span><span class="vdl${S.noSite || v.st.full ? " dim" : ""}">${esc(v.dl)}</span></span></button>`;
 }
 function vendorRow(k) {
   const v = vInfo(k), i = menuIndex(k.id), dishes = S.items.filter(it => it.kitchen_id === k.id);
   return `<button class="vrow" data-vendor="${esc(k.id)}"><span class="vph" style="background:${tint(i)}">${plate(topDish(k.id), k.id)}</span>
-    <span class="vtx"><strong>${esc(k.public_name)}</strong>${discBadge(k, " inl")}<span class="cu">${esc(k.tagline || dishes.slice(0, 2).map(d => d.name).join(", "))}</span><span class="vmeta">${rateHtml(k)}${v.km != null ? ` · ${kmText(v.km)}` : ""}</span>
+    <span class="vtx"><strong>${esc(k.public_name)}</strong>${testTag(k)}${discBadge(k, " inl")}<span class="cu">${esc(k.tagline || dishes.slice(0, 2).map(d => d.name).join(", "))}</span><span class="vmeta">${rateHtml(k)}${v.km != null ? ` · ${kmText(v.km)}` : ""}</span>
       ${v.active ? `<span class="small" style="color:var(--ok);font-weight:800">${v.p.meals} in a pool</span>` : v.st.full ? `<span class="small" style="color:var(--danger);font-weight:700">${v.st.off ? "Not cooking" : "Fully booked"}</span>` : ""}</span>
     ${S.noSite || v.st.full ? "" : `<span class="vr"><b>${esc(v.short)}</b><small>${esc(v.unit)}</small></span>`}</button>`;
 }
@@ -4528,7 +4534,12 @@ function drawVendor() {
   const el = $("#vpage"), k = menuOf(S.vp.id); if (!el || !k.id) return;
   const s = S.settings, v = vInfo(k), i0 = menuIndex(k.id), sc = (S.scores || {})[k.id] || {}, dishes = S.items.filter(i => i.kitchen_id === k.id), fav = favs().has(k.id);
   const pop = S.pop || {}, popular = dishes.filter(d => (pop[d.id] || 0) > 0).sort((a, b) => pop[b.id] - pop[a.id]).slice(0, 2), rest = dishes.filter(d => !popular.includes(d));
-  const groups = popular.length && rest.length ? [["Most ordered", popular], ["More dishes", rest]] : [["Menu", dishes]];
+  // Menu sections ("Starters", "Rice meals"): dishes under their headings, in the vendor's order; most ordered stay on top
+  const secs = [...new Set(dishes.map(d => String(d.section || "").trim()).filter(Boolean))];
+  const groups = secs.length ? [...(popular.length ? [["Most ordered", popular]] : []), ...secs.map(x => [x, dishes.filter(d => String(d.section || "").trim() === x)]),
+      ...(dishes.some(d => !String(d.section || "").trim()) ? [["More dishes", dishes.filter(d => !String(d.section || "").trim())]] : [])]
+    : popular.length && rest.length ? [["Most ordered", popular], ["More dishes", rest]] : [["Menu", dishes]];
+  const jump = S.vp.tab === "menu" && secs.length >= 3 ? `<div class="vjump" role="navigation" aria-label="Menu sections">${groups.filter(g => g[0] !== "Most ordered").map(([t], n) => `<button type="button" data-vjump="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : "";
   const facts = [
     sc.ratings >= 1 ? [`<span class="rs">★ ${Number(sc.rating).toFixed(1)}</span>`, sc.ratings + " rating" + (sc.ratings > 1 ? "s" : "")] : ["New", "on ChopPool"],
     v.km != null ? [kmText(v.km).replace(/^u/, "U"), "by road"] : [String(dishes.length), "dish" + (dishes.length === 1 ? "" : "es") + " on the menu"],
@@ -4539,12 +4550,12 @@ function drawVendor() {
       ${S.noSite ? "" : `<button class="vfab" data-share="${esc(S.siteId)},${esc(k.id)}" style="right:14px" aria-label="Share">${ICON.share}</button>`}
       <div class="vplate">${plate(topDish(k.id), k.id)}</div></div>
     <div class="vbody">
-      <h1>${esc(k.public_name)}</h1>
+      <h1>${esc(k.public_name)}${testTag(k)}</h1>
       <p class="cu">${esc(k.added_by_customer ? "Added by a customer." : k.tagline || "")}</p>${discBadge(k, " big")}
       <div class="vfacts">${facts.map(([b, t]) => `<div><b>${b}</b><span>${esc(t)}</span></div>`).join("")}</div>
       <div id="vpBanner">${vendorBanner(k)}</div>
       <div class="vtabs" role="tablist"><button data-vtab="menu" aria-pressed="${S.vp.tab === "menu"}">Menu</button><button data-vtab="rev" aria-pressed="${S.vp.tab === "rev"}">Reviews${sc.ratings ? " · " + sc.ratings : ""}</button></div>
-      <div id="vpBody" class="stack" style="gap:8px">${S.vp.tab === "menu" ? groups.map(([t, ds]) => `<h3 class="vcat">${esc(t)}</h3>` + ds.map(d => `<button class="vitem${d.soldout ? " sold" : ""}" data-dish="${esc(d.id)}"${d.soldout || (v.st.full && !(S.noSite ? null : myOrderIn(k))) ? " disabled" : ""}>
+      ${jump}<div id="vpBody" class="stack" style="gap:8px">${S.vp.tab === "menu" ? groups.map(([t, ds]) => `<h3 class="vcat" data-vsec="${esc(t)}">${esc(t)}</h3>` + ds.map(d => `<button class="vitem${d.soldout ? " sold" : ""}" data-dish="${esc(d.id)}"${d.soldout || (v.st.full && !(S.noSite ? null : myOrderIn(k))) ? " disabled" : ""}>
           <span class="vph" style="background:${tint(i0)}">${plate(d, k.id)}</span><span class="vtx"><strong>${esc(d.name)}</strong>${d.soldout ? `<span class="ds soldtag">Sold out today</span>` : ""}${choiceGroups(d.addons).length ? `<span class="ds">${esc(choiceGroups(d.addons).map(g => g + ": " + d.addons.filter(a => a.group === g && xLive(a)).map(a => a.name).join(", ")).join(" · "))}</span>` : ""}${(d.addons || []).some(xOpt) ? `<span class="ds">Extras: ${esc(d.addons.filter(xOpt).map(a => a.name).join(", "))}</span>` : ""}<span class="pr num">${priceTag(d)}</span></span><span class="plus" aria-hidden="true">${GLYPH.plus}</span></button>`).join("")).join("")
         || `<p class="small muted">No dishes on the menu yet.</p>` : `<p class="small muted">Loading reviews…</p>`}</div>
     </div>`;
@@ -4571,6 +4582,8 @@ function vendorClick(e) {
   if (e.target.closest("[data-vback]")) return closeVendor();
   const fb = e.target.closest("[data-vfav]"); if (fb) { const on = toggleFav(k.id); fb.classList.toggle("fav", on); fb.setAttribute("aria-pressed", String(on)); toast(on ? "Added to your favourites" : "Removed from your favourites"); if (S.tab === "kitchens") renderKitchens(); return; }
   const sh = e.target.closest("[data-share]"); if (sh) { const [a, c] = sh.dataset.share.split(","); return sharePool(a, c); }
+  const vj = e.target.closest("[data-vjump]"); if (vj) { const h = [...document.querySelectorAll("#vpBody [data-vsec]")].find(x => x.dataset.vsec === vj.dataset.vjump), pg = $("#vpage");
+    if (h && pg) pg.scrollTo({ top: pg.scrollTop + h.getBoundingClientRect().top - pg.getBoundingClientRect().top - $(".vtabs").offsetHeight - 14, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); return; }
   const tb = e.target.closest("[data-vtab]"); if (tb) { S.vp.tab = tb.dataset.vtab; const y = $("#vpage").scrollTop; drawVendor(); $("#vpage").scrollTop = Math.min(y, $(".vtabs").offsetTop - 8); return; }
   const d = e.target.closest("[data-dish]");
   if (d) return openDish(k, d.dataset.dish);   // in your pool already: dishes go to the tray, then join your code in one payment
@@ -6280,6 +6293,7 @@ function dishRow(i, admin) {
     <div class="mtop"><button type="button" class="mphoto" data-photo aria-label="${i.photo_url ? "Change" : "Add"} dish photo">${i.photo_url ? `<img src="${esc(i.photo_url)}" alt="" loading="lazy" decoding="async">` : `<span class="dishpic">${art(dishKind(i.name ? i : "dish"))}</span>`}<span class="cam">${CAM}</span></button>
       <input data-f="name" value="${esc(i.name || "")}" placeholder="Dish name" aria-label="Dish"><input data-f="price" inputmode="decimal" value="${esc(i.price ?? "")}" placeholder="GHS" aria-label="Price GHS">
       <button type="button" class="xbtn" data-mdel aria-label="Remove dish">${ICON.close}</button></div>
+    <input data-f="section" class="msec" list="msecList" value="${esc(i.section || "")}" placeholder="Section (optional), e.g. Rice meals" aria-label="Menu section" maxlength="30" autocomplete="off">
     ${admin ? `<div class="mmeta">${iconSelect(i.icon)}<label class="choice" style="padding:6px 8px"><input type="checkbox" data-f="active"${i.active !== false ? " checked" : ""}><span>On the menu</span></label></div>` : ""}
     <div class="mextras">${(i.addons || []).filter(a => !a.group).map(extraRow).join("")}</div>
     <div class="mgroups">${[...new Set((i.addons || []).filter(a => a.group).map(a => a.group))].map(g => groupBlock(g, i.addons.filter(a => a.group === g))).join("")}</div>
@@ -6315,7 +6329,7 @@ const menuEditor = (items, ctx, admin) => `<div class="medit" data-medit="${esc(
 function readMenu(root) {
   return [...root.querySelectorAll(".mdish")].map(r => {
     const g = f => (r.querySelector(`[data-f="${f}"]`) || {}).value, act = r.querySelector('[data-f="active"]');
-    return { id: r.dataset.item || null, removed: r.dataset.removed === "1", name: (g("name") || "").trim(), price: (g("price") || "").trim(), icon: g("icon") || null, active: act ? act.checked : true,
+    return { id: r.dataset.item || null, removed: r.dataset.removed === "1", name: (g("name") || "").trim(), price: (g("price") || "").trim(), section: (g("section") || "").trim().slice(0, 30), icon: g("icon") || null, active: act ? act.checked : true,
       groups: [...r.querySelectorAll(".mgroup")].map(g => ({ title: g.querySelector("[data-g=title]").value.trim(), n: [...g.querySelectorAll(".mextra [data-x=name]")].filter(x => x.value.trim().length >= 2).length })),
       addons: [...r.querySelectorAll(".mextras > .mextra, .mgroup .mextra")].map(x => { const a = { name: x.querySelector("[data-x=name]").value.trim(), price: Number(x.querySelector("[data-x=price]").value) || 0 };
         const gr = x.closest(".mgroup"); if (gr) a.group = gr.querySelector("[data-g=title]").value.trim();
@@ -6327,6 +6341,10 @@ function readMenu(root) {
       renames: [...r.querySelectorAll(".mextra[data-orig]")].map(x => ({ from: x.dataset.orig, to: x.querySelector("[data-x=name]").value.trim(), price: Number(x.dataset.oprice) || 0 })).filter(x => x.to.length >= 2 && x.to !== x.from) };
   }).filter(d => d.id || d.name || d.price);
 }
+// Sections already in this menu, offered as you type (tap to pick)
+document.addEventListener("focusin", e => { if (!(e.target.matches && e.target.matches("[data-f=section]"))) return; const root = e.target.closest(".medit");
+  let dl = document.getElementById("msecList"); if (!dl) { dl = document.createElement("datalist"); dl.id = "msecList"; document.body.appendChild(dl); }
+  dl.innerHTML = [...new Set([...root.querySelectorAll("[data-f=section]")].map(x => x.value.trim()).filter(Boolean))].map(v => `<option value="${esc(v)}">`).join(""); });
 document.addEventListener("change", e => { if (e.target.matches && e.target.matches(".mextra [data-x=live]")) e.target.closest(".mextra").classList.toggle("xoff", !e.target.checked); });
 // Problems to fix before saving a menu (each save path checks this)
 function menuProblem(list) {
@@ -6376,8 +6394,8 @@ function showMenuScan(root, R, o) {
   const ds = (R.dishes || []).filter(d => d.name);
   if (!ds.length) return openSheet(`${sheetHead("Couldn't find dishes", "")}<p>${esc(R.note || "We couldn't read any dishes and prices in that photo.")}</p><p class="small muted">Try again closer up, in good light, with the whole price list in the photo. Or type the dishes.</p><button class="btn wide" data-close>OK</button>`);
   openSheet(`${sheetHead("We found " + ds.length + " dish" + (ds.length === 1 ? "" : "es"), "Check the names and prices")}
-    <div class="scanlist">${ds.map((d, n) => { const dup = have.has(d.name.toLowerCase()), chk = un.has(d.name.toLowerCase()) || !(d.price > 0);
-      return `<div class="scanrow${dup ? " dup" : ""}" data-sn="${n}"><label class="scanchk"><input type="checkbox"${dup ? "" : " checked"} aria-label="Add ${esc(d.name)}"></label>
+    <div class="scanlist">${ds.map((d, n) => { const sec = (d.section || "").trim(), head = sec && sec !== ((ds[n - 1] || {}).section || "").trim() ? `<p class="scansec">${esc(sec)}</p>` : "", dup = have.has(d.name.toLowerCase()), chk = un.has(d.name.toLowerCase()) || !(d.price > 0);
+      return `${head}<div class="scanrow${dup ? " dup" : ""}" data-sn="${n}"><label class="scanchk"><input type="checkbox"${dup ? "" : " checked"} aria-label="Add ${esc(d.name)}"></label>
         <div class="scanmain"><div class="scanf"><input data-s="name" value="${esc(d.name)}" aria-label="Dish"><input data-s="price" inputmode="decimal" value="${d.price > 0 ? esc(d.price) : ""}" placeholder="GHS" aria-label="Price GHS"></div>
         ${(d.extras || []).length ? `<p class="small muted scanx">${d.extras.map(x => "+ " + esc(x.name) + (x.price > 0 ? " " + money(x.price) : "")).join(" · ")}</p>` : ""}
         ${dup ? `<p class="small muted scanx">Already on your menu</p>` : chk ? `<p class="small scanx scanwarn">Check this price</p>` : ""}</div></div>`; }).join("")}</div>
@@ -6387,7 +6405,7 @@ function showMenuScan(root, R, o) {
   $("#sheet").addEventListener("change", sync); sync();
   $("#scanAdd").addEventListener("click", () => {
     const rows = [...$("#sheet").querySelectorAll(".scanrow")].filter(r => r.querySelector("input[type=checkbox]").checked).map(r => { const d = ds[+r.dataset.sn];
-      return { name: r.querySelector("[data-s=name]").value.trim(), price: r.querySelector("[data-s=price]").value.trim(), addons: (d.extras || []).map(x => ({ name: x.name, price: x.price })) }; }).filter(d => d.name.length >= 2);
+      return { name: r.querySelector("[data-s=name]").value.trim(), price: r.querySelector("[data-s=price]").value.trim(), section: (d.section || "").trim().slice(0, 30), addons: (d.extras || []).map(x => ({ name: x.name, price: x.price })) }; }).filter(d => d.name.length >= 2);
     if (!rows.length) return;
     if (o) { closeSheet(); o.onAdd(rows); return toast("Added " + rows.length + " dish" + (rows.length === 1 ? "" : "es") + ". Check the prices, then tap Next."); }
     const box = root.querySelector(".mrows"), admin = root.dataset.medit.startsWith("admin");
@@ -6430,7 +6448,8 @@ function menuEditorClick(e) {
     g.querySelector(".gcopy").classList.add("hidden");
     toast(n ? "Copied to " + n + " dish" + (n > 1 ? "es" : "") + ". Save the menu to keep it." + (full ? " " + full + " already had 3 choices." : "") : full ? "Those dishes already have 3 choices." : "Tick the dishes to copy to.");
     return true; }
-  if (t.closest("[data-madd]")) { const isAdmin = root.dataset.medit.startsWith("admin"); root.querySelector(".mrows").insertAdjacentHTML("beforeend", dishRow(null, isAdmin)); root.querySelector(".mdish:last-child [data-f=name]").focus(); return true; }
+  if (t.closest("[data-madd]")) { const isAdmin = root.dataset.medit.startsWith("admin"), prev = [...root.querySelectorAll(".mdish:not(.hidden) [data-f=section]")].pop();
+    root.querySelector(".mrows").insertAdjacentHTML("beforeend", dishRow(prev && prev.value.trim() ? { section: prev.value.trim() } : null, isAdmin)); root.querySelector(".mdish:last-child [data-f=name]").focus(); return true; }
   if (t.closest("[data-mextra]")) { const r = t.closest(".mdish"); r.querySelector(".mextras").insertAdjacentHTML("beforeend", extraRow(null)); r.querySelector(".mextra:last-child input").focus(); return true; }
   if (t.closest("[data-xdel]")) { const g = t.closest(".mgroup"); t.closest(".mextra").remove(); renumberOpts(g); return true; }
   if (t.closest("[data-mdel]")) { const r = t.closest(".mdish"); if (r.dataset.item) { r.dataset.removed = "1"; r.classList.add("hidden"); } else r.remove(); return true; }
@@ -6508,6 +6527,8 @@ const TAGLINE = "Order together, pay less";
 // Just the stacked lunch packs from the logo, no tile: the brand cream and yellow packs with an orange outline (shows on light and dark)
 const PACKS = n => `<svg width="${n}" height="${n}" viewBox="16 22 66 60" aria-hidden="true" style="flex:none">${[[20, 61, "#FFF7EE"], [25, 44, "#F5B04A"], [21, 27, "#FFF7EE"]].map(([x, y, c]) => `<rect x="${x}" y="${y}" width="56" height="15" rx="4" fill="${c}" stroke="var(--accent)" stroke-width="3"/><path d="M${x + 1.5} ${y + 7}h53" stroke="var(--accent)" stroke-width="2.5"/><rect x="${x + 24}" y="${y + 5}" width="8" height="5" rx="1.5" fill="var(--accent)"/>`).join("")}</svg>`;
 const LOGO = (n, bg = "#D9480F") => `<svg width="${n}" height="${n}" viewBox="0 0 100 100" role="img" aria-label="ChopPool" style="flex:none"><rect width="100" height="100" rx="24" fill="${bg}"/>${[[20, 61, "#FFF7EE"], [25, 44, "#F5B04A"], [21, 27, "#FFF7EE"]].map(([x, y, c]) => `<rect x="${x}" y="${y}" width="56" height="15" rx="4" fill="${c}"/><path d="M${x} ${y + 7}h56" stroke="${bg}" stroke-width="2.5"/><rect x="${x + 24}" y="${y + 5}" width="8" height="5" rx="1.5" fill="${bg}"/>`).join("")}</svg>`;
+// Test vendors (team only): tagged wherever customers-side lists show the name
+const testTag = k => k && k.is_test ? `<span class="ttag">Test · team only</span>` : "";
 const pill = (txt, cls) => `<span class="chip ${cls || ""}">${esc(txt)}</span>`;
 let adminMaps = [];
 async function renderAdmin(cached, quiet) {   // quiet = background/refresh-button update: no fade, no flash, nothing redrawn if nothing changed
@@ -7367,6 +7388,7 @@ async function adminClick(e) {
     ms.disabled = true;
     const clean = xs => xs.map(({ orig_name, orig_price, ...a }) => a);
     try { for (const [n, d] of list.entries()) { const it = { name: d.name, price: Number(d.price), addons: clean(d.addons), icon: d.icon, active: d.removed ? false : d.active, sort_order: n + 1 };
+        if (S.items.some(i => "section" in i)) it.section = d.section || null;   // databases before update 69 have no sections
         if (d.id) await api.saveItem({ id: d.id, ...it }); else if (!d.removed) await api.saveItem({ kitchen_id: kid, ...it }); }
       Object.assign(S, await api.load()); renderAdmin();
       const ren = list.filter(d => d.id && !d.removed && d.renames.length); if (ren.length) askRenameOrders(ren); else toast("Menu saved");
@@ -8140,7 +8162,7 @@ async function viewKitchen(token) {
       const list = readMenu(ms.closest("[data-medit]"));
       { const bad = menuProblem(list); if (bad) return toast(bad); }
       ms.disabled = true;
-      try { await api.vendorSetMenu(token, list.map(x => ({ id: x.id, name: x.name, price: x.price, addons: x.addons, active: x.removed ? false : x.active !== false })));
+      try { await api.vendorSetMenu(token, list.map(x => ({ id: x.id, name: x.name, price: x.price, section: x.section, addons: x.addons, active: x.removed ? false : x.active !== false })));
         const reqs = await api.vendorPriceRequests(token).catch(() => []), waiting = reqs.filter(r => r.status === "pending").length;
         toast(waiting ? "Menu saved. " + waiting + " price change" + (waiting > 1 ? "s" : "") + " waiting for ChopPool to approve." : "Menu saved"); draw(); } catch (err) { ms.disabled = false; toast(cleanErr(err)); }
       return;
@@ -8564,7 +8586,7 @@ async function viewVendorSetup(token) {
     data: { name: $("#vsName").value.trim(), tagline: $("#vsTag").value.trim(), owner_name: $("#vsOwner").value.trim(), whatsapp: $("#vsWa").value.replace(/\D/g, ""), address: $("#vsAddr").value.trim(),
       lat: pin ? pin.lat : null, lng: pin ? pin.lng : null, auto_days: pickedDays($("#vsForm [data-autopick]")), capacity: Number($("#vsCap").value) || 30,
       payout_momo: $("#vsMomo").value.replace(/\D/g, ""), payout_network: $("#vsNet").value },
-    items: readMenu($("#vsForm [data-medit]")).filter(x => !x.removed).map(x => ({ name: x.name, price: x.price, icon: x.icon, addons: x.addons.map(({ orig_name, orig_price, pending, ...a }) => a) })) });
+    items: readMenu($("#vsForm [data-medit]")).filter(x => !x.removed).map(x => ({ name: x.name, price: x.price, section: x.section, icon: x.icon, addons: x.addons.map(({ orig_name, orig_price, pending, ...a }) => a) })) });
   const save = async submit => {
     const g = gather(), err = $("#vsErr"); err.textContent = "";
     if (submit) {
@@ -8704,7 +8726,7 @@ async function viewVendorStart(token, startStep) {
       $("#vsQuick")?.addEventListener("click", e => { const b = e.target.closest("[data-quick]"); if (b) addRow(b.dataset.quick); });
       $("#vsAdd").addEventListener("click", () => addRow(""));
       $("#vsScan")?.addEventListener("click", () => { sync(); startMenuScan(null, { token, have: f.dishes.map(x => x.name).filter(Boolean),
-        onAdd: rows => { f.dishes = f.dishes.filter(x => x.name || x.price).concat(rows.map(r => ({ name: r.name, price: String(r.price || ""), addons: r.addons || [] }))); draw(); } }); });
+        onAdd: rows => { f.dishes = f.dishes.filter(x => x.name || x.price).concat(rows.map(r => ({ name: r.name, price: String(r.price || ""), section: r.section || "", addons: r.addons || [] }))); draw(); } }); });
       $("#vsRows").addEventListener("click", e => { const b = e.target.closest("[data-drm]"); if (!b) return; sync(); f.dishes.splice(+b.dataset.drm, 1); draw(); });
       $("#vsBack").addEventListener("click", () => { sync(); step = 1; draw(); });
       $("#vsNext").addEventListener("click", () => { sync(); const ok = f.dishes.filter(x => x.name.length >= 2 && Number(x.price) > 0);
@@ -8735,7 +8757,7 @@ async function viewVendorStart(token, startStep) {
         try {
           if (pin) await api.vendorSetPin(token, pin);
           await api.vendorSetupExtra(token, f.wider, f.help);
-          const items = f.help ? null : f.dishes.filter(x => x.name.length >= 2 && Number(x.price) > 0).map(x => ({ name: x.name, price: Number(x.price), addons: (x.addons || []).map(({ orig_name, orig_price, pending, ...a }) => a), icon: x.icon || null }));
+          const items = f.help ? null : f.dishes.filter(x => x.name.length >= 2 && Number(x.price) > 0).map(x => ({ name: x.name, price: Number(x.price), section: x.section || "", addons: (x.addons || []).map(({ orig_name, orig_price, pending, ...a }) => a), icon: x.icon || null }));
           await api.vendorSetupSave(token, { name: f.name, tagline: d.tagline || "", owner_name: d.owner_name || "", whatsapp: brPh || String(d.whatsapp || "").replace(/\D/g, ""), address: d.address || "",
             lat: f.pin.lat, lng: f.pin.lng, auto_days: f.days, capacity: d.capacity || 30, payout_momo: momo, payout_network: $("#vsNet").value }, items, !f.help);
           $("#view").innerHTML = vh(f.help ? "Thank you" : "Sent to ChopPool", f.help ? "We'll call you soon to add your menu. Then we put you live." : "We're checking your menu and will call you, usually within a day. You'll get a message when you're live.")

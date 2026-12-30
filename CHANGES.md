@@ -2,6 +2,13 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 30 Dec 2026 · Menu sections, test vendor tag (update 69)
+- Menu sections ("Starters", "Rice meals", "Soups"): each dish has an optional Section field. Sections already on the menu are offered as you type, and "+ Add dish" starts with the last dish's section. Vendors who skip it keep a plain menu, as before.
+- Menu photos pick up the menu's headings: the check list shows dishes under them, and they arrive in the editor with their section (vendor page, setup form, team editor and the invite setup).
+- Customers see dishes under their section headings in the vendor's order ("Most ordered" stays on top). With 3 or more sections, a row of chips under Menu jumps to each one.
+- Test vendors are tagged "Test · team only" next to their name on vendor cards, lists and the vendor page (like the test building).
+- Database: menu_items.section; vendor_set_menu, vendor_setup_save, vendor_setup_get, kitchen_view and vendor_branch_new carry it. Older apps that don't send a section leave it as it is. Function: menuscan. Tests: tests/db/t69.sql, tests/e2e/m69.js.
+
 ## 30 Dec 2026 · Upload your menu on the team's vendor form
 - Fixed: on the vendor form the team sends (the "Fill in the form" link, #vendor-setup-…), "Upload your menu" asked to sign in. It now uses the vendor's own link, like the invite setup. No database or function change. Test: tests/e2e/b68b.js.
 
