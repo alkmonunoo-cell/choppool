@@ -2,6 +2,9 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 30 Dec 2026 · Vendor link: automatic sending on hold
+- "Send link" on a vendor opens your own WhatsApp with the message ready again (as before update 68). Sending from the ChopPool number costs per message, so it's on hold; the sms function keeps the vendor_link action unused, and the vendor_page_link template isn't needed yet. No database change.
+
 ## 30 Dec 2026 · Adding buildings, vendor link on WhatsApp, menu photos (update 68)
 - Adding a building (customers): the button reads "Add building" and waits for a map pin, a name and a drop point, saying what's still missing. The wording says it goes live straight away (no approval, as before); success says "Building added".
 - Similar names already on ChopPool are suggested while typing ("Already on ChopPool? … Use this"), using the part before any comma, ignoring shared words (tower, hostel, house…) and allowing small typos.
