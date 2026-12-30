@@ -179,7 +179,8 @@ async function poolEvents(poolId: string, opened = false, actor: any = null) {
   if (p.status === "delivered" && await once("delivered:" + p.id))
     await send(await cust(), "Your lunch is here", site.handoff === "host" ? "Collect it from " + (site.host_label || site.drop_point) + " with your code, like K-27."
       : "The rider is at " + site.drop_point + " and waits " + (s.arrival_window_min || 10) + " minutes. Bring your code.", url, "pool-" + p.id, "arriving");
-  if (p.rider_id && !["delivered", "cancelled"].includes(p.status) && await once("rider:" + p.id + ":" + p.rider_id)) {
+  // update 67: test pools never alert riders
+  if (p.rider_id && !p.is_test && !["delivered", "cancelled"].includes(p.status) && await once("rider:" + p.id + ":" + p.rider_id)) {
     const { data: r } = await db.from("riders").select("*").eq("id", p.rider_id).single();
     if (r) await send(await riderSubs(r.id), "New pickup", k.public_name + " → " + site.name + ", " + meals + " meals.", APP + "/#rider-" + r.token, "rider-" + p.id);
   }

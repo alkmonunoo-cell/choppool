@@ -1398,7 +1398,7 @@ const isoDow = d => { const w = new Date(d + "T00:00:00Z").getUTCDay(); return w
    ===================================================================================== */
 function makeDemoApi() {
   const settings = { msg_first: "whatsapp", wa_ready: true, sms_ready: false, msg_reply: null, invites_per_day: 3, reports_from: null, paystack_fee_from: null, phone_signin: false, pay_mode: "manual", reminder_time: "09:00", tester_terms_on: true, tester_terms_version: 1, cutoff: "10:30", special_cutoff: "10:00", delivery_time: "12:30", trip_cost: 60, base_fare: 20, per_km: 6, trip_min: 10, max_fee: 10, cap_km: 8, trip_max: 80, quote_pay_min: 15, auto_receive_min: 120, admin_idle_min: 15, service_fee: 2, min_pool: 6, max_meals: 10, pool_ceiling: 15,
-    commission_rate: 0.15, vendor_fee_rate: 0, vendor_fee_free: 5, next_day_confirm_by: "08:30", countdown_start: "06:00", near_max_fee: 50, free_max_m: 1500, accept_timeout_min: 20, arrival_window_min: 10, notify_daily_cap: 5, momo_number: "024 000 0000", momo_name: "ChopPool Pilot", momo_network: "MTN" };
+    commission_rate: 0.15, vendor_fee_rate: 0, vendor_fee_free: 5, next_day_confirm_by: "08:30", countdown_start: "06:00", near_max_fee: 50, free_max_m: 1500, near_m: 400, fam_min: 5, accept_timeout_min: 20, arrival_window_min: 10, notify_daily_cap: 5, momo_number: "024 000 0000", momo_name: "ChopPool Pilot", momo_network: "MTN" };
   const sites = [
     { id: "s1", name: "Heritage Tower, Ridge", drop_point: "Lobby security desk", handoff: "host", host_label: "the security desk in the lobby", host_token: "demoh1", lat: 5.5640, lng: -0.2010, status: "active", active: true },
     { id: "s2", name: "Pent Hostel, Legon", drop_point: "Porters' lodge", handoff: "host", host_label: "the porter on duty", host_token: "demoh2", lat: 5.6505, lng: -0.1870, status: "active", active: true },
@@ -1662,7 +1662,7 @@ function makeDemoApi() {
     async load() { const pop = {}, siteCounts = {}; orders.filter(o => o.status !== "cancelled").forEach(o => { pop[o.item_id] = (pop[o.item_id] || 0) + o.qty; (siteCounts[o.site_id] = siteCounts[o.site_id] || {})[o.kitchen_id] = ((siteCounts[o.site_id] || {})[o.kitchen_id] || 0) + o.qty; });
       const scores = { k1: { orders: 140, on_time: 98, reliable: 100, come_back: 64, rating: 4.7, ratings: 38 }, k2: { orders: 36, on_time: 91, reliable: 95, come_back: 41, rating: 4.4, ratings: 9 } };
       kitchens.forEach(k => { const rs = reviews.filter(r => r.kitchen_id === k.id && !r.hidden); if (rs.length) { scores[k.id] = scores[k.id] || { orders: 0 }; scores[k.id].rating = Math.round(rs.reduce((t, r) => t + r.rating, 0) / rs.length * 10) / 10; scores[k.id].ratings = rs.length; } });
-      return { pop, siteCounts, scores, payMethods: payMethods.filter(p => p.active), settings, sites: sites.filter(x => x.status === "active" && x.active), menus: kitchens.filter(k => k.active).map(k => ({ id: k.id, public_name: k.public_name, tagline: k.tagline, capacity: k.capacity, site_id: k.site_id, added_by_customer: k.added_by_customer, lat: k.lat ?? null, lng: k.lng ?? null, pool_size: kSize(k), pool_size_own: k.pool_size || null, no_daily_limit: !!k.no_daily_limit })), items: items.filter(i => i.active !== false).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0) || a.price - b.price), discounts: discounts.map(d => ({ ...d })) }; },
+      return { pop, siteCounts, scores, payMethods: payMethods.filter(p => p.active), settings, sites: sites.filter(x => x.status === "active" && x.active), menus: kitchens.filter(k => k.active).map(k => ({ id: k.id, public_name: k.public_name, tagline: k.tagline, capacity: k.capacity, site_id: k.site_id, added_by_customer: k.added_by_customer, lat: k.lat ?? null, lng: k.lng ?? null, pool_size: kSize(k), pool_size_own: k.pool_size || null, no_daily_limit: !!k.no_daily_limit, is_test: !!k.is_test })), items: items.filter(i => i.active !== false).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0) || a.price - b.price), discounts: discounts.map(d => ({ ...d })) }; },
     async board(date) {
       housekeeping();
       const load = {}; orders.filter(o => o.order_date === date && o.status !== "cancelled").forEach(o => { load[o.kitchen_id] = (load[o.kitchen_id] || 0) + o.qty; });
@@ -2213,10 +2213,19 @@ function makeDemoApi() {
         .map(o => ({ id: o.id, code: o.code, order_date: o.order_date, amount: Math.round(psDue(o) * 100) / 100, parent_id: o.parent_id })); },
     async adminData(date) {
       housekeeping();
-      return { orders: orders.filter(o => o.order_date === date), pools: pools.filter(p => p.order_date === date).map(p => ({ ...p, meals: meals(p.id) })), riders, sites, kitchens,
+      // update 67: test vendor and building (the demo has none to start with; the switches work as in the app)
+      kitchens.forEach(k => { if (!("is_test" in k)) k.is_test = false; }); sites.forEach(x => { if (!("is_test" in x)) x.is_test = false; });
+      const tk = new Set(kitchens.filter(k => k.is_test).map(k => k.id)), isT = o => tk.has(o.kitchen_id);
+      const day = orders.filter(o => o.order_date === date), dp = pools.filter(p => p.order_date === date).map(p => ({ ...p, meals: meals(p.id) }));
+      return { orders: day.filter(o => !isT(o)), pools: dp.filter(p => !isT(p)), riders, sites, kitchens,
         wallets: profiles.map(p => ({ ...p, balance: balance(p.user_id) })), items, team, payment_methods: payMethods, waiters,
-        unmatched: unmatched.slice(), problems: orders.filter(o => o.problem && !o.problem_resolved_at), vwait: vwait.map(w => ({ ...w })) };
+        unmatched: unmatched.slice(), problems: orders.filter(o => o.problem && !o.problem_resolved_at && !isT(o)), vwait: vwait.map(w => ({ ...w })),
+        test: { orders: day.filter(isT), pools: dp.filter(isT) } };
     },
+    async testPaid(id) { const o = orders.find(x => x.id === id); if (o && o.status === "pending") o.status = "paid"; return true; },
+    async clearTest() { const tk = new Set(kitchens.filter(k => k.is_test).map(k => k.id)), n = orders.filter(o => tk.has(o.kitchen_id)).length;
+      for (let i = orders.length - 1; i >= 0; i--) if (tk.has(orders[i].kitchen_id)) orders.splice(i, 1);
+      for (let i = pools.length - 1; i >= 0; i--) if (tk.has(pools[i].kitchen_id)) pools.splice(i, 1); return { orders: n, pools: 0 }; },
     async alertReach(ids) { return localStorage.getItem("cp_alerts") === "true" ? orders.filter(o => ids.includes(o.id) && (local.get("cp_orders") || []).some(x => x.id === o.id)).map(o => o.id) : []; },
     async refsSeen(refs) { const n = {}; orders.filter(o => o.status !== "cancelled" && o.momo_ref).forEach(o => { n[o.momo_ref] = (n[o.momo_ref] || 0) + 1; }); return Object.fromEntries(refs.filter(r => n[r] > 1).map(r => [r, n[r]])); },
     async adminDues() {
@@ -2625,9 +2634,14 @@ function makeSupabaseApi() {
         sb.from("vendor_waiters").select("*").then(r => r.error ? [] : r.data, () => [])
       ]);
       const m = {}; orders.forEach(o => { if (o.status !== "cancelled") m[o.pool_id] = (m[o.pool_id] || 0) + o.qty; });
-      return { orders, pools: pools.map(p => ({ ...p, meals: m[p.id] || 0 })), riders, sites, kitchens, wallets, items, team, payment_methods, waiters, unmatched, problems, vwait };
+      // update 67: test orders and pools are kept apart, so every screen and number the team sees is real data only
+      const real = x => !x.is_test, withMeals = p => ({ ...p, meals: m[p.id] || 0 });
+      return { orders: orders.filter(real), pools: pools.filter(real).map(withMeals), riders, sites, kitchens, wallets, items, team, payment_methods, waiters, unmatched, problems: problems.filter(real), vwait,
+        test: { orders: orders.filter(o => o.is_test), pools: pools.filter(p => p.is_test).map(withMeals) } };
     },
     alertReach: ids => rpc("admin_alert_reach", { p_ids: ids }),
+    testPaid: id => rpc("test_order_paid", { p_order: id }),   // update 67
+    clearTest: () => rpc("admin_clear_test"),
     async refsSeen(refs, date) { return refs.length ? rpc("admin_refs_seen", { p_refs: refs, p_date: date }) : {}; },
     async adminDues(from, to) { return rpc("admin_dues", { p_from: from, p_to: to }); },
     async payouts() { return must(await sb.from("payouts").select("*").order("created_at", { ascending: false }).limit(100)); },
@@ -3238,7 +3252,9 @@ function currentPool(siteId, kid) {
   const open = ps.find(p => p.meals < size);
   return open || { seq: (ps.at(-1)?.seq || 0) + 1, meals: 0, status: "new" };
 }
-const menusHere = () => S.menus.filter(k => !k.site_id || k.site_id === S.siteId);
+// update 67: a test building only lists test vendors, and real buildings never list them (only the team ever has either)
+const sameTest = k => !!k.is_test === !!(siteOf(S.siteId) || {}).is_test;
+const menusHere = () => S.menus.filter(k => (!k.site_id || k.site_id === S.siteId) && sameTest(k));
 // Customer-added vendors sit at the building they were added for
 const kPin = (k, site) => hasPin(k) ? k : k.added_by_customer && hasPin(site) ? site : null;
 // Free delivery by the vendor: the building is within the vendor's free distance (and the admin limit) and the pool has enough meals
@@ -3618,12 +3634,12 @@ function openSitePicker(opt) {
       // Before typing: your recent buildings, then the nearest (once we know where you are) or the busiest ones, so the list is never empty
       const rec = recentSites().map(id => rows.find(r => r.x.id === id)).filter(Boolean).slice(0, 2);
       const rest = rows.filter(r => !rec.includes(r));
-      // Near you: the 5 closest (location only if this phone already allows it, or after tapping "See buildings near you")
-      const more = here ? rest.filter(r => r.d != null).sort((a, b) => a.d - b.d).slice(0, 5) : [];
+      // Near you: the closest within the team's distance (Admin › Settings, 400 m by default), location only if this phone already allows it
+      const more = here ? rest.filter(r => r.d != null && r.d <= nearM()).sort((a, b) => a.d - b.d).slice(0, 8) : [];
       if (rec.length) html += `<p class="group-title">Recent</p>` + rec.map(r => `<div class="swrow" data-recent="${esc(r.x.id)}"><div class="swbg" aria-hidden="true">Remove</div><div class="swfg">${row(r)}</div></div>`).join("");
       if (more.length) html += `<p class="group-title">Near you</p>` + more.map(row).join("");
       else if (!here && navigator.geolocation) html += `<button type="button" class="linkbtn nearask" data-nearask>${ICON.pin} See buildings near you</button>`;
-      if (here && !more.length && !rec.length) $("#siteHint").textContent = "No ChopPool buildings near you yet. Search for yours or pin it on the map.";
+      if (here && !more.length) $("#siteHint").textContent = "No ChopPool buildings within " + fmtDist(nearM()) + ". Search for yours or pin it on the map.";
     }
     $("#siteList").innerHTML = html;
     $("#siteList [data-nearask]")?.addEventListener("click", () => $("#nearMe").click());
@@ -3693,7 +3709,7 @@ function openRequestSite(here, opt = {}) {
     </form>`);
   const near = () => {
     if (!pin) return;
-    const close = S.sites.filter(hasPin).map(x => ({ x, d: distM(pin, x) })).filter(o => o.d <= 600).sort((a, b) => a.d - b.d);
+    const close = S.sites.filter(hasPin).map(x => ({ x, d: distM(pin, x) })).filter(o => o.d <= nearM()).sort((a, b) => a.d - b.d);
     $("#bPinTxt").textContent = "Pin set. Drag it or tap the map to adjust.";
     $("#bNear").innerHTML = close.length ? `<div class="note"><strong>Already on ChopPool nearby</strong><div class="stack" style="margin-top:8px">${close.map(o =>
       `<div class="row"><span>${esc(o.x.name)} <span class="muted small">· ${fmtDist(o.d)}</span></span><button class="ghost" type="button" data-use="${esc(o.x.id)}" style="padding:6px 12px">Use this</button></div>`).join("")}</div>
@@ -3767,12 +3783,26 @@ async function renderYear() {
     try { if (navigator.share) await navigator.share({ title: "My " + y + " with ChopPool", text, url }); else { await navigator.clipboard.writeText(text + " " + url); toast("Copied. Paste it on WhatsApp or anywhere."); } } catch (e) {}
   });
 }
+// update 67: the team's test vendor. Its orders and pools never reach real screens or numbers; this card shows them and clears them.
+function testCard() {
+  const A = S.admin; if (!A || !A.test || !(A.kitchens || []).some(k => "is_test" in k)) return "";
+  const tk = A.kitchens.filter(k => k.is_test), ts = A.sites.filter(x => x.is_test), next = { ready: ["picked_up", "Mark picked up"], picked_up: ["delivered", "Mark delivered"], arriving: ["delivered", "Mark delivered"] };
+  const nm = (L, id) => esc((L.find(x => x.id === id) || {}).public_name || (L.find(x => x.id === id) || {}).name || "");
+  return `<section class="card stack" id="testCard"><h2>Test vendor</h2>
+    <p class="small muted">To test the vendor side safely, tick "Test vendor (team only)" on a vendor and "Test building (team only)" on a building, in their settings. Only team accounts see them. Test orders skip payment and never touch wallets, reports or payouts.</p>
+    <p class="small"><b>Test vendors:</b> ${tk.length ? tk.map(k => esc(k.public_name)).join(", ") : "none yet"} · <b>Test buildings:</b> ${ts.length ? ts.map(x => esc(x.name)).join(", ") : "none yet"}</p>
+    ${A.test.pools.length ? `<div class="stack" style="gap:6px">${A.test.pools.map(p => `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><span class="small">${nm(A.kitchens, p.kitchen_id)} → ${nm(A.sites, p.site_id)} · ${p.meals} meal${p.meals === 1 ? "" : "s"} · ${esc(STEP_LABEL[p.status] || p.status)}</span>${next[p.status] ? `<button class="ghost" data-act="test-step" data-pool="${esc(p.id)}" data-to="${next[p.status][0]}">${next[p.status][1]}</button>` : ""}</div>`).join("")}</div>` : `<p class="small muted">No test orders on this day.</p>`}
+    <button class="ghost" data-act="test-clear" style="justify-self:start">Clear test data</button></section>`;
+}
+// update 67: "Near you" distance and the ChopPoolers threshold come from Admin › Settings
+const nearM = () => Math.max(50, Number(S.settings.near_m) || 400), famMin = () => Math.max(1, Number(S.settings.fam_min) || 5);
 /* ---------- ChopFam (update 61): a building's ChopPoolers, and a ChopPooler's savings ----------
    One small call, cached on the phone for 30 minutes per building, so Home never waits for it. */
 function renderFam() {
   const el = $("#famEyebrow"); if (!el) return;
   const f = local.get("cp_fam"), n = f && f.site === S.siteId && !S.noSite ? Number(f.members) || 0 : 0;
-  el.textContent = n >= 5 ? n + " ChopPoolers here" : "Delivering to"; el.classList.toggle("fam", n >= 5);
+  const test = !S.noSite && !!(S.sites || []).find(x => x.id === S.siteId && x.is_test);
+  el.textContent = test ? "Test building · team only" : n >= famMin() ? n + " ChopPooler" + (n === 1 ? "" : "s") + " here" : "Delivering to"; el.classList.toggle("fam", test || n >= famMin());
   const sv = $("#famSaved"); if (sv) sv.outerHTML = famSavedLine();
   famMilestone();
 }
@@ -3982,7 +4012,7 @@ function setKTop() { const tz = $("#topzone"); if (!tz) return; const top = pars
 function renderKitchensAnywhere(el) {
   const s = S.settings;
   $("#kitchensSub").textContent = "Top-rated vendors across Accra. Choose your building to see delivery prices and pools.";
-  const list = S.menus.filter(k => !k.site_id).sort((a, b) => rank(b) - rank(a)).slice(0, S.allKitchens ? 99 : 8);
+  const list = S.menus.filter(k => !k.site_id && sameTest(k)).sort((a, b) => rank(b) - rank(a)).slice(0, S.allKitchens ? 99 : 8);
   el.innerHTML = kGroup("top", "Top-rated across Accra", list.length, list.map(k => { const dishes = S.items.filter(it => it.kitchen_id === k.id), st = menuState(k);
     return `<article class="kcard">${photoHead(k, menuIndex(k.id), `<div class="ptitle"><strong>${esc(k.public_name)}</strong><span>${esc(k.tagline || "")}</span></div>`, true)}
       <div class="kbody">${st.open || scoreLine(k) ? `<div class="row" style="justify-content:flex-start;gap:6px;flex-wrap:wrap">${st.open ? pill("Cooking " + dayLabel(S.date), "ok") : ""}${scoreLine(k)}</div>` : ""}
@@ -4229,7 +4259,7 @@ function syncVChips() {
 // Every vendor listed on ChopPool (the team's list; vendors added by customers are left out for now), nearest first
 function allRows() {
   const site = siteOf(S.siteId), base = hasPin(site) ? site : S.here || null;
-  return S.menus.filter(k => !k.added_by_customer && (!k.site_id || k.site_id === S.siteId)).map(k => ({ k, d: base && hasPin(k) ? distM(base, k) : null })).sort((a, b) => (a.d ?? 1e12) - (b.d ?? 1e12));
+  return S.menus.filter(k => !k.added_by_customer && (!k.site_id || k.site_id === S.siteId) && sameTest(k)).map(k => ({ k, d: base && hasPin(k) ? distM(base, k) : null })).sort((a, b) => (a.d ?? 1e12) - (b.d ?? 1e12));
 }
 function vendorPool() { return allRows().map(r => r.k); }
 function renderKitchens() {
@@ -5593,7 +5623,8 @@ function openOrder(menuId, opt = {}) {
         <div id="specialBox" class="hidden stack"><p class="small"><b>Custom order:</b> something not on the menu. The vendor sets the price.</p><textarea id="fSpecial" rows="3" maxlength="300" placeholder="Jollof with fried fish instead of chicken" aria-label="Custom order"></textarea>
           <p class="small muted">The vendor prices it before ${fmtTime(s.special_cutoff)}. You pay after you see the price.</p></div>` : join ? "" : `<p class="small muted">Custom orders close at ${fmtTime(s.special_cutoff)}.</p>`}
       </div>
-      ${S.user && S.balance > 0 ? `<div class="group"><label class="switch"><span>Use wallet <span class="muted num">(${money(S.balance)})</span></span><input type="checkbox" id="fWallet" checked></label></div>` : ""}
+      ${S.user && S.balance > 0 && !site.is_test ? `<div class="group"><label class="switch"><span>Use wallet <span class="muted num">(${money(S.balance)})</span></span><input type="checkbox" id="fWallet" checked></label></div>` : ""}
+      ${site.is_test ? `<p class="note small" style="margin:0"><b>Test order.</b> No payment and nothing in the reports. Only the team can see this building.</p>` : ""}
       <div class="group" id="payGroup"><p class="group-title">Payment</p><div class="sum" id="sum"></div>
         <div class="pay" id="payPart"><div id="payFrom"></div><div id="payTo"></div>${payAlts()}
           <div id="refBox"><label for="fRef">Transaction ID from your mobile money SMS</label><input id="fRef" placeholder="e.g. 51234567890"></div></div>
@@ -5637,9 +5668,9 @@ function openOrder(menuId, opt = {}) {
         (tSave > 0 ? `<div class="discline"><span>${esc(siteOf(site.id).name)} discount (${discOf(k.id, site.id)}%)</span><span class="num">−${money(tSave)}</span></div>` : "") +
         (join ? `<div><span>Delivery</span><span class="num">Already paid</span></div>` : tripN === 0 ? `<div><span>Delivery, by the vendor</span><span class="num">Free</span></div>` : `<div><span>Delivery (full trip)${delivHint(k, site, meals, dTot)}</span><span class="num">${money(dTot)}</span></div>`) +
         `<div><span>Service fee (${money(sFee)} a meal)</span><span class="num">${money(sFee * meals)}</span></div>` + (useW ? `<div><span>From wallet</span><span class="num">−${money(useW)}</span></div>` : "");
-      $("#payPart").classList.toggle("hidden", due <= 0); drawPay(due);
+      $("#payPart").classList.toggle("hidden", due <= 0 || !!site.is_test); drawPay(due);
       $("#totTxt").textContent = due <= 0 ? money(useW) : money(due);
-      $("#totSub").textContent = due <= 0 ? money(useW) + " from your wallet" : useW ? money(useW) + " from wallet, rest by " + payByTxt() : "Pay by " + payByTxt();
+      $("#totSub").textContent = site.is_test ? "Test order: no payment" : due <= 0 ? money(useW) + " from your wallet" : useW ? money(useW) + " from wallet, rest by " + payByTxt() : "Pay by " + payByTxt();
       const startsPool = !roomyPool(k, meals);
       $("#submitBtn").textContent = join ? "Add to my order" : startsPool ? "Start pool" : "Join pool"; return;
     }
@@ -5662,9 +5693,9 @@ function openOrder(menuId, opt = {}) {
       (join ? `<div><span>Delivery</span><span class="num">Already paid</span></div>` : tripN === 0 ? `<div><span>Delivery, by the vendor</span><span class="num">Free</span></div>` : `<div><span>Delivery (full trip)${delivHint(k, site, qty, dFee * qty)}</span><span class="num">${money(dFee * qty)}</span></div>`) +
       `<div><span>Service fee${qty > 1 ? " (" + money(sFee) + " a meal)" : ""}</span><span class="num">${money(sFee * qty)}</span></div>` +
       (useW ? `<div><span>From wallet</span><span class="num">−${money(useW)}</span></div>` : "");
-    $("#payPart").classList.toggle("hidden", due <= 0); drawPay(due);
+    $("#payPart").classList.toggle("hidden", due <= 0 || !!site.is_test); drawPay(due);
     $("#totTxt").textContent = due <= 0 ? money(useW) : money(due);
-    $("#totSub").textContent = due <= 0 ? money(useW) + " from your wallet" : useW ? money(useW) + " from wallet, rest by " + payByTxt() : "Pay by " + payByTxt();
+    $("#totSub").textContent = site.is_test ? "Test order: no payment" : due <= 0 ? money(useW) + " from your wallet" : useW ? money(useW) + " from wallet, rest by " + payByTxt() : "Pay by " + payByTxt();
     const startsPool = !join && !roomyPool(k, qty);
     $("#submitBtn").textContent = join ? "Add to pool" : startsPool ? "Start pool" : "Join pool";
   };
@@ -5716,11 +5747,13 @@ function openOrder(menuId, opt = {}) {
     try {
       const trayMeals = trayMode ? tray.lines.reduce((a, l) => a + l.qty, 0) : 0;
       const r = trayMode
-        ? await api.placeBasket({ site: site.id, lines: tray.lines, name, phone, ref: online ? "PAYSTACK" : ref, useWallet: !!$("#fWallet")?.checked, payerPhone: from && from.number, payerNetwork: from && from.network, join: join ? join.id : null })
+        ? await api.placeBasket({ site: site.id, lines: tray.lines, name, phone, ref: site.is_test ? "TEST0000" : online ? "PAYSTACK" : ref, useWallet: !!$("#fWallet")?.checked, payerPhone: from && from.number, payerNetwork: from && from.network, join: join ? join.id : null })
         : (!special && !join && api.placeBasket)
-          ? await api.placeBasket({ site: site.id, lines: [{ item: item.id, qty, addons: xKeys(extras), note: $("#fNote").value }], name, phone, ref: online ? "PAYSTACK" : ref, useWallet: !!$("#fWallet")?.checked, payerPhone: from && from.number, payerNetwork: from && from.network })
-          : await api.placeOrder({ site: site.id, item: item.id, qty, name, phone, ref: online ? "PAYSTACK" : ref, addons: xKeys(extras), note: $("#fNote").value, special: sp || null, useWallet: !!$("#fWallet")?.checked, join: join ? join.id : null });
+          ? await api.placeBasket({ site: site.id, lines: [{ item: item.id, qty, addons: xKeys(extras), note: $("#fNote").value }], name, phone, ref: site.is_test ? "TEST0000" : online ? "PAYSTACK" : ref, useWallet: !!$("#fWallet")?.checked, payerPhone: from && from.number, payerNetwork: from && from.network })
+          : await api.placeOrder({ site: site.id, item: item.id, qty, name, phone, ref: site.is_test ? "TEST0000" : online ? "PAYSTACK" : ref, addons: xKeys(extras), note: $("#fNote").value, special: sp || null, useWallet: !!$("#fWallet")?.checked, join: join ? join.id : null });
       if (trayMode) { tray.lines = []; traySave(tray); }
+      // update 67: a team test order is marked paid without paying
+      if (site.is_test && r.status !== "paid" && !special) { await api.testPaid(r.id); r.status = "paid"; }
       // Online payment: the order is held; pay now in the Paystack window (it confirms on the server before the order counts as paid)
       let payRes = null;
       if (online && r.status !== "paid") {
@@ -6889,7 +6922,7 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
       body.innerHTML = addBar("Add vendor") + listBar("k") + `<div class="stack" style="gap:8px">${list.map(k => { const m = livePools.filter(p => p.kitchen_id === k.id).reduce((t, p) => t + p.meals, 0);
         return `<details class="item" data-kitchen="${esc(k.id)}" data-key="k:${esc(k.id)}"${isOpen("k:" + k.id)}>
         <summary><span class="ititle"><strong>${esc(k.name)}</strong><span class="small muted">"${esc(k.public_name)}"${k.added_by_customer ? " · added by a customer" : ""}</span></span>
-          <span class="imeta">${liveK.has(k.id) ? pill(m + " meals " + (d === today() ? "today" : fmtDate(d)), "ok") : ""}${k.active ? "" : pill("Paused", "dim")}${k.fee_own ? pill("Own fee " + pct(k.fee_own_rate), "dim") : ""}${hasPin(k) ? "" : pill("No map pin", "warn")}<span class="small muted">${esc(added(k))}</span></span></summary>
+          <span class="imeta">${liveK.has(k.id) ? pill(m + " meals " + (d === today() ? "today" : fmtDate(d)), "ok") : ""}${k.is_test ? pill("Test", "warn") : ""}${k.active ? "" : pill("Paused", "dim")}${k.fee_own ? pill("Own fee " + pct(k.fee_own_rate), "dim") : ""}${hasPin(k) ? "" : pill("No map pin", "warn")}<span class="small muted">${esc(added(k))}</span></span></summary>
         <div class="ibody">
         <div class="grid2"><div><label>Real name</label><input data-f="name" value="${esc(k.name)}"></div><div><label>Menu name customers see</label><input data-f="public_name" value="${esc(k.public_name)}"></div></div>
         <div class="grid2"><div><label>Short description</label><input data-f="tagline" value="${esc(k.tagline || "")}"></div><div><label>Pickup address</label><input data-f="address" value="${esc(k.address || "")}"></div></div>
@@ -6900,7 +6933,8 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
           <div><label>Meals per day</label><input data-f="capacity" inputmode="numeric" value="${esc(k.capacity)}"></div>
           ${S.settings.pool_ceiling != null ? `<div><label>Meals per pool (empty = default ${esc(S.settings.max_meals)})</label><input data-f="pool_size" inputmode="numeric" value="${esc(k.pool_size || "")}" placeholder="${esc(S.settings.max_meals)}"></div>
           <label class="choice" style="padding:8px 10px"><input type="checkbox" data-f="no_daily_limit"${k.no_daily_limit ? " checked" : ""}><span>No daily limit</span></label>` : ""}
-          <label class="choice" style="padding:8px 10px"><input type="checkbox" data-f="active"${k.active ? " checked" : ""}><span>Active</span></label></div>
+          <label class="choice" style="padding:8px 10px"><input type="checkbox" data-f="active"${k.active ? " checked" : ""}><span>Active</span></label>
+          ${"is_test" in k ? `<label class="choice" style="padding:8px 10px"><input type="checkbox" data-f="is_test"${k.is_test ? " checked" : ""}><span>Test vendor (team only)</span></label>` : ""}</div>
         <div class="group"><p class="group-title">Days they cook (pools open without the vendor confirming)</p>${autoPicker(k.auto_days)}
           <p class="small muted" style="margin-top:4px">${(k.auto_days || []).length ? "On: " + daysText(k.auto_days) + ". Untick every day to switch it off for a vendor who lets pools down." : "Off: the vendor confirms each day."}${(k.paused_dates || []).filter(x => x >= today()).length ? " Paused: " + k.paused_dates.filter(x => x >= today()).map(fmtDate).join(", ") + "." : ""}</p></div>
         ${feeBox(k, isSuper)}
@@ -6965,11 +6999,11 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
       body.innerHTML = addBar("Add building") + `<div id="adminMap" class="map" style="height:280px"></div><p class="small muted">Orange: live buildings. Grey: waiting for approval.</p>` + listBar("s") + `<div class="stack" style="gap:8px">${list.map(x => { const np = livePools.filter(p => p.site_id === x.id);
         return `<details class="item" data-site="${esc(x.id)}" data-key="s:${esc(x.id)}"${isOpen("s:" + x.id)}>
         <summary><span class="ititle"><strong>${esc(x.name)}</strong><span class="small muted">${esc(x.drop_point || "")} · ${x.handoff === "host" ? "drop-point host" : "meet the rider"}</span></span>
-          <span class="imeta">${np.length ? pill(np.length + " live pool" + (np.length > 1 ? "s" : ""), "ok") : ""}${x.active ? "" : pill("Paused", "dim")}${hasPin(x) ? "" : pill("No map pin", "warn")}<span class="small muted">${esc(added(x))}</span></span></summary>
+          <span class="imeta">${np.length ? pill(np.length + " live pool" + (np.length > 1 ? "s" : ""), "ok") : ""}${x.is_test ? pill("Test", "warn") : ""}${x.active ? "" : pill("Paused", "dim")}${hasPin(x) ? "" : pill("No map pin", "warn")}<span class="small muted">${esc(added(x))}</span></span></summary>
         <div class="ibody">
         <div class="grid2"><div><label>Name</label><input data-f="name" value="${esc(x.name)}"></div><div><label>Drop point</label><input data-f="drop_point" value="${esc(x.drop_point)}"></div></div>
         <div class="grid2"><div><label>Handoff</label><select data-f="handoff"><option value="host"${x.handoff === "host" ? " selected" : ""}>Drop-point host</option><option value="meet_rider"${x.handoff === "meet_rider" ? " selected" : ""}>Meet the rider</option></select></div><div><label>Host</label><input data-f="host_label" value="${esc(x.host_label || "")}"></div></div>
-        <div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap"><label class="choice" style="padding:8px 10px"><input type="checkbox" data-f="active"${x.active ? " checked" : ""}><span>Live</span></label><button class="ghost" data-act="site-save">Save</button>
+        <div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap"><label class="choice" style="padding:8px 10px"><input type="checkbox" data-f="active"${x.active ? " checked" : ""}><span>Live</span></label>${"is_test" in x ? `<label class="choice" style="padding:8px 10px"><input type="checkbox" data-f="is_test"${x.is_test ? " checked" : ""}><span>Test building (team only)</span></label>` : ""}<button class="ghost" data-act="site-save">Save</button>
           ${x.handoff === "host" ? `<button class="ghost" data-act="host-copy">Copy host link</button><button class="ghost" data-act="host-reset">Send a new link</button>` : ""}<button class="ghost" data-act="site-merge">Merge into…</button><button class="ghost" data-act="site-remove" style="color:var(--danger)">Remove</button>${hasPin(x) ? `<a class="linkbtn" href="${osmLink(x)}" target="_blank" rel="noopener">Map</a>` : ""}</div>
         </div></details>`; }).join("") || `<p class="muted">No buildings match.</p>`}</div>`;
       makeMap($("#adminMap"), ACCRA, 11).then(m => { if (!m) return;
@@ -7018,7 +7052,10 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
         <div class="grid2"><div><label for="rlNear">"Vendors near you": delivery up to (GHS)</label><input id="rlNear" name="near_max_fee" inputmode="decimal" value="${esc(s.near_max_fee ?? 50)}"></div>
           <div><label for="rlFree">Vendors may deliver free up to (km by road)</label><input id="rlFree" name="free_max_km" inputmode="decimal" value="${esc((Number(s.free_max_m ?? 1500) / 1000))}"></div></div>
         <p class="small muted">Vendors with a higher delivery cost still show on the Vendors tab under "Further away". Each vendor picks their own free-delivery distance on their page, up to this limit.</p>
-      </section><section class="card stack"><h2>Vendor confirmations and custom orders</h2>
+      </section>${s.near_m != null ? `<section class="card stack"><h2>Buildings near you and ChopPoolers</h2>
+        <div class="grid2"><div><label for="rlNearM">"Near you" buildings within (metres)</label><input id="rlNearM" name="near_m" inputmode="numeric" value="${esc(s.near_m)}"></div>
+          <div><label for="rlFam">Show "ChopPoolers here" from (people)</label><input id="rlFam" name="fam_min" inputmode="numeric" value="${esc(s.fam_min)}"></div></div>
+        <p class="small muted">The building picker lists ChopPool buildings within this distance, and the same distance warns customers adding a building that one is already close by. A building shows its ChopPoolers once this many different people have ordered there in the last 30 days.</p></section>` : ""}${testCard()}<section class="card stack"><h2>Vendor confirmations and custom orders</h2>
         <div class="grid2"><div><label for="rlBy">Orders for a later day: vendor confirms by</label><input id="rlBy" name="next_day_confirm_by" type="time" value="${esc(String(s.next_day_confirm_by || "08:30").slice(0, 5))}"></div>
           <div><label for="pfPay">Minutes to pay a priced custom order</label><input id="pfPay" name="quote_pay_min" inputmode="numeric" value="${esc(s.quote_pay_min ?? 15)}"></div></div>
         <p class="small muted">Same-day pools still give vendors ${esc(s.accept_timeout_min)} minutes to confirm.</p></section>
@@ -7308,6 +7345,9 @@ async function adminClick(e) {
   if (ph && (act === "ph-ok" || act === "ph-no")) return run(async () => { await api.saveItem({ id: ph.dataset.ph, photo_status: act === "ph-ok" ? "approved" : "rejected" }); const it = A.items.find(x => x.id === ph.dataset.ph); if (it) it.photo_status = act === "ph-ok" ? "approved" : "rejected"; }, act === "ph-ok" ? "Photo approved" : "Photo hidden");
   const rv = t.closest("[data-review]");
   if (rv && (act === "rev-hide" || act === "rev-show")) return run(() => api.hideReview(rv.dataset.review, act === "rev-hide"), act === "rev-hide" ? "Hidden from the app" : "Shown again");
+  if (act === "test-step") return run(() => api.updatePool(t.dataset.pool, { status: t.dataset.to }), "Test pool updated");
+  if (act === "test-clear") return confirmRemove("Clear test data?", "Every test order and pool goes. Real orders aren't touched.",
+    async () => { const r = await api.clearTest(); if (S.admin) S.admin.test = { orders: [], pools: [] }; return "Cleared " + (r.orders || 0) + " test order" + (r.orders === 1 ? "" : "s") + "."; }, "Clear test data");
   if (act === "csv") return copy(ordersCsv(), "Orders copied. Paste them into Excel or Google Sheets.");
   if (act === "report-copy" && S.report) return copy(reportCsv(S.report, S.role === "super"), "Report copied. Paste it into Excel or Google Sheets.");
   if (act === "report-csv" && S.report) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([reportCsv(S.report, S.role === "super")], { type: "text/csv" })); a.download = "choppool-week-" + S.report.week_start + ".csv"; document.body.appendChild(a); a.click(); a.remove(); return; }
@@ -7390,7 +7430,8 @@ async function adminClick(e) {
       }
       return run(() => api.updateKitchen(k.id, { ...poolPatch, ...feePatch, name: fval(kc, "name"), public_name: fval(kc, "public_name"), tagline: fval(kc, "tagline") || null, address: fval(kc, "address") || null,
         whatsapp: w || null, delivery_mode: fval(kc, "delivery_mode"), capacity: Number(fval(kc, "capacity")) || k.capacity, active: fval(kc, "active"), free_m: Number(fval(kc, "free_m")) > 0 ? Math.min(Math.round(Number(fval(kc, "free_m"))), Number(S.settings.free_max_m || 1500)) : null,
-        ...(kc.querySelector("[data-autopick]") ? { auto_days: pickedDays(kc.querySelector("[data-autopick]")) } : {}) }).then(async () => Object.assign(S, await api.load())), feeMsg);
+        ...(kc.querySelector("[data-autopick]") ? { auto_days: pickedDays(kc.querySelector("[data-autopick]")) } : {}),
+        ...(fval(kc, "is_test") !== undefined && fval(kc, "is_test") !== !!k.is_test ? { is_test: fval(kc, "is_test") } : {}) }).then(async () => Object.assign(S, await api.load())), feeMsg);
     }
     if (act === "kitchen-pin") return openPinSheet("Where is " + k.name + "?", hasPin(k) ? k : null, pin => run(() => api.updateKitchen(k.id, { lat: pin.lat, lng: pin.lng }).then(async () => Object.assign(S, await api.load())), "Location saved"));
     if (act === "kitchen-remove") return confirmRemove("Remove " + k.name + "?", "Customers will no longer see this menu. If it has past orders, it's archived so your records stay complete.", () => api.removeKitchen(k.id));
@@ -7424,7 +7465,8 @@ async function adminClick(e) {
       $("#mgGo").addEventListener("click", async () => { try { const msg = await api.mergeSites(x.id, $("#mgInto").value); closeSheet(); toast(msg || "Merged"); renderAdmin(); } catch (err) { $("#mgErr").textContent = cleanErr(err); } });
       return;
     }
-    if (act === "site-save") return run(() => api.updateSite(x.id, { name: fval(sc, "name"), drop_point: fval(sc, "drop_point"), handoff: fval(sc, "handoff"), host_label: fval(sc, "host_label") || null, active: fval(sc, "active") }), "Building saved");
+    if (act === "site-save") return run(() => api.updateSite(x.id, { name: fval(sc, "name"), drop_point: fval(sc, "drop_point"), handoff: fval(sc, "handoff"), host_label: fval(sc, "host_label") || null, active: fval(sc, "active"),
+      ...(fval(sc, "is_test") !== undefined && fval(sc, "is_test") !== !!x.is_test ? { is_test: fval(sc, "is_test") } : {}) }), "Building saved");
     if (act === "host-copy") return copy(MSG.host(x), "Host message copied. Paste it into WhatsApp.");
     if (act === "host-reset") return run(async () => { x.host_token = await api.resetHostLink(x.id); copy(MSG.host(x), "New host link made and copied. The old link no longer works."); });
     if (act === "site-remove") return confirmRemove("Remove " + x.name + "?", "Customers will no longer be able to deliver here, and sellers added only for this building are removed too. Past orders stay in your records.", () => api.removeSite(x.id));
@@ -7495,6 +7537,10 @@ async function adminSubmit(e) {
         Object.assign(patch, Object.fromEntries(vals)); }
       if (has("quote_pay_min")) { const qm = num("quote_pay_min"); if (!(qm >= 10 && qm <= 20)) return fail("Give customers 10 to 20 minutes to pay for a custom order."); patch.quote_pay_min = qm; }
       if (has("auto_receive_min")) { const ar = num("auto_receive_min"); if (!(ar >= 30)) return fail("Allow at least 30 minutes before \"Got my food\" confirms itself."); patch.auto_receive_min = ar; }
+      if (has("near_m")) { const nm = num("near_m"), fm = num("fam_min");   // update 67
+        if (!(Number.isInteger(nm) && nm >= 50 && nm <= 5000)) return fail("Enter a \"Near you\" distance from 50 to 5000 metres.");
+        if (!(Number.isInteger(fm) && fm >= 1 && fm <= 100)) return fail("Enter the ChopPoolers number as a whole number from 1 to 100.");
+        patch.near_m = nm; patch.fam_min = fm; }
       if (has("near_max_fee")) { const near = num("near_max_fee"), fkm = num("free_max_km");
         if (!(near > 0) || !(fkm >= 0) || fkm > 10) return fail("Enter a delivery limit above 0 and a free-delivery distance up to 10 km.");
         patch.near_max_fee = near; patch.free_max_m = Math.round(fkm * 1000); }

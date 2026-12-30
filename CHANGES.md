@@ -2,6 +2,16 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 30 Dec 2026 · Test vendor, "Near you" distance, ChopPoolers threshold (update 67)
+- "Near you" in the building picker lists only ChopPool buildings within a set distance (default 400 m; before, the 5 closest at any distance). "Already on ChopPool nearby" when adding a building uses the same distance (was 600 m). None in range: "No ChopPool buildings within 400 m. Search for yours or pin it on the map."
+- "N ChopPoolers here" shows from a set number of different paying customers in the last 30 days (default 5, as before).
+- Both in Admin › Vendors & menus › Settings › "Buildings near you and ChopPoolers" (50–5000 m, 1–100 people).
+- Test vendor: "Test vendor (team only)" on a vendor and "Test building (team only)" on a building. Only team accounts see them; a test building lists only test vendors and the other way round; customers and guests can't order there. Test orders skip payment (marked paid by the team), never write wallet entries (no wallet payment, refund or cashback), and are left out of the dashboard, today's lists, problems, money report, P&L, weekly report, vendor and rider dues, shortage reports, account counts, the year recap and the public board and activity. Riders get no alerts for test pools. The vendor side works as normal (page, WhatsApp, Confirm batch, Packed, Out of something).
+- Admin › Vendors & menus › Settings › Test vendor: lists test vendors, buildings and today's test pools (Mark picked up / Mark delivered) and Clear test data. A vendor or building with real orders can't become a test one; testing switches off only after clearing.
+- Database: settings.near_m, settings.fam_min; is_test on kitchens, sites, pools, orders (set when made); triggers; test_order_paid, admin_clear_test; public views and board_data hide test rows from customers; report functions leave test data out. Report results on real data checked identical before and after the update, and with test data added.
+- Functions: notify (no rider alerts for test pools).
+- Tests: tests/db/t67.sql, tests/e2e/t67.js.
+
 ## 16 Dec 2026 · Vendors run the day from WhatsApp, or the app (update 66)
 - Orders closed: new template `vendor_orders_list` ("Hi {name}, orders are closed for today: {5 meals for 2 buildings}. {per building, dishes and paid extras}. Ready by {time}.") with buttons [See my orders] (quick reply) and [Open my page] (her page). Until Meta approves it, the old `vendor_orders_closed` goes out instead.
 - See my orders (or typing OK / ORDERS / LIST): one message per building, in pickup order: numbered packs by code with each price (extras priced separately), notes, swaps, building subtotal and a [Packed ✓] button. Then a summary: what to cook in total (count × price), today's money (food, ChopPool fee, items she didn't have, You receive) and [Confirm batch] [Out of something?]. Long lists split under WhatsApp's limits.
