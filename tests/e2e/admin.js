@@ -31,7 +31,7 @@ const overflow = p => p.evaluate(() => { const W = document.documentElement.clie
   if (await p.locator('form[data-form="site"]').count()) {
     const f = p.locator('form[data-form="site"]').first(); await f.locator('[name=name]').fill('Ab'); await f.locator('button.btn, button[type=submit]').last().click(); await p.waitForTimeout(400);
     ok(/Add the building name/.test(await f.innerText()), '19.03', 'building form checks the name');
-    await f.locator('[name=name]').fill('Kofi Annan Towers, Airport'); await f.locator('[name=drop_point]').fill('Front desk'); await f.locator('button.btn, button[type=submit]').last().click(); await p.waitForTimeout(900);
+    await f.locator('[name=name]').fill('Kofi Annan Towers, Airport'); await f.locator('[name=drop_point]').fill('Front desk'); await p.evaluate(() => { S.newSitePin = { lat: 5.605, lng: -0.171 }; });   // update 68: a pin is required await f.locator('button.btn, button[type=submit]').last().click(); await p.waitForTimeout(900);
     ok(await p.evaluate(() => S.sites.some(s => /Kofi Annan/.test(s.name))), '19.04', 'building added');
   } else ok(false, '19.03', 'add-building form not found');
   // vendor
@@ -41,7 +41,7 @@ const overflow = p => p.evaluate(() => { const W = document.documentElement.clie
     const f = p.locator('form[data-form="kitchen"]').first();
     await f.locator('[name=name]').fill('Mama Esi Chop Bar'); await f.locator('[name=public_name]').fill('Chop bar classics'); await f.locator('[name=whatsapp]').fill('12345');
     await f.locator('button.btn').last().click(); await p.waitForTimeout(500); ok(/10-digit WhatsApp/.test(await f.innerText()), '19.05', 'vendor form checks WhatsApp');
-    await f.locator('[name=whatsapp]').fill('0244556677'); await f.locator('button.btn').last().click(); await p.waitForTimeout(1000);
+    await f.locator('[name=whatsapp]').fill('0244556677'); await p.evaluate(() => { S.newKitPin = { lat: 5.6, lng: -0.18 }; }); await f.locator('button.btn').last().click(); await p.waitForTimeout(1000);
     ok(await p.evaluate(() => (S.menus || []).some(k => /Chop bar classics/.test(k.public_name)) || (S.admin && (S.admin.kitchens || []).some(k => /Mama Esi/.test(k.name)))), '19.06', 'vendor added');
   } else ok(false, '19.05', 'add-vendor form not found');
   // rider sign-up page then approve

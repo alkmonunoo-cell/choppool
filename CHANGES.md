@@ -2,6 +2,15 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 30 Dec 2026 · Adding buildings, vendor link on WhatsApp, menu photos (update 68)
+- Adding a building (customers): the button reads "Add building" and waits for a map pin, a name and a drop point, saying what's still missing. The wording says it goes live straight away (no approval, as before); success says "Building added".
+- Similar names already on ChopPool are suggested while typing ("Already on ChopPool? … Use this"), using the part before any comma, ignoring shared words (tower, hostel, house…) and allowing small typos.
+- A building within 80 m: the app asks "X is 40 m away. Is it the same building? [Yes, use it] [No, it's different]" instead of quietly using it. "No, it's different" adds the new one (a building with the very same name is still used instead). Database: request_site(p_force_new).
+- Team: Add building and Add vendor need a map pin.
+- Vendor page link: "Send link" sends it from the ChopPool number (WhatsApp template vendor_page_link, SMS if WhatsApp can't) and says "Link sent to 024 …". If it can't go, it opens your WhatsApp with the message ready, as before.
+- Menu photos: on a computer, drop a photo on "Upload your menu" ("Or drag a photo here"). Fixed: during setup from the invite link, Upload your menu asked to sign in; it now uses her link.
+- Functions: sms (vendor_link). Tests: tests/db/t68.sql, tests/e2e/b68.js.
+
 ## 30 Dec 2026 · Show password eye removed
 - Reverted the eye button added earlier today: phones already show their own show-password eye, so two appeared and clashed. Back to update 67 exactly. No database change.
 

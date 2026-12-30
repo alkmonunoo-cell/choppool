@@ -114,6 +114,8 @@ p { margin: 0; }
 .place .eyebrow { display: flex; gap: 4px; align-items: center; }
 .place strong { font-family: var(--font-display); font-size: 19px; font-weight: 700; display: flex; align-items: center; gap: 2px; min-width: 0; }
 #famEyebrow.fam { text-transform: none; letter-spacing: 0; }
+.mscan.dropping { outline: 2px dashed var(--accent); outline-offset: 3px; background: var(--accent-soft); }
+@media (hover: hover) and (pointer: fine) { .mscan small::after { content: " Or drag a photo here."; } }
 .yearcard { display: grid; gap: 12px; padding: 16px; border-radius: 20px; background: var(--accent-soft); color: var(--ink); animation: famIn .28s ease-out both; transition: opacity .2s, transform .2s; }
 .yearcard.out { opacity: 0; transform: translateY(-6px); } .yc-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .yc-h small { display: block; font-size: 13px; font-weight: 700; color: var(--accent); } .yc-h b { display: block; font-family: var(--font-display); font-size: 20px; line-height: 1.2; margin-top: 2px; }
@@ -1775,6 +1777,7 @@ function makeDemoApi() {
       return { result: "invited", id: k.id, name: k.public_name };
     },
     // Demo: WhatsApp is "sent" for numbers ending in an even digit, otherwise it goes to the team (to show both)
+    async sendVendorLink(id) { const k = kitchens.find(x => x.id === id); if (!k || !k.whatsapp) throw new Error("Add the vendor's WhatsApp number first."); return { ok: true, channel: "whatsapp" }; },
     async sendInvite(id) { const k = kitchens.find(x => x.id === id); if (!k || k.invite_status !== "pending") return { status: k && k.invite_status };
       const ok = Number(String(k.phone || (kitchens.find(x => x.id === k.parent_id) || {}).phone).slice(-1)) % 2 === 0;
       Object.assign(k, ok ? { invite_status: "sent", invite_channel: "whatsapp", invite_sent_at: nowIso() } : { invite_status: "team", invite_channel: "team", invite_error: "Demo: WhatsApp isn't set up" });
@@ -2267,7 +2270,7 @@ function makeDemoApi() {
       if (!r.name || r.name.trim().length < 3) throw new Error("Add the building's name.");
       if (!r.drop_point || r.drop_point.trim().length < 3) throw new Error('Say where the food should be dropped, like "Main gate".');
       if (r.lat == null) throw new Error("Drop a pin on the map first.");
-      const same = sites.filter(x => ["active", "pending"].includes(x.status) && !x.archived && (x.name.trim().toLowerCase().replace(/\s+/g, " ") === r.name.trim().toLowerCase().replace(/\s+/g, " ") || (hasPin(x) && distM(x, r) <= 80))).sort((a, b) => (b.status === "active") - (a.status === "active"))[0];
+      const same = sites.filter(x => ["active", "pending"].includes(x.status) && !x.archived && (x.name.trim().toLowerCase().replace(/\s+/g, " ") === r.name.trim().toLowerCase().replace(/\s+/g, " ") || (!r.force_new && hasPin(x) && distM(x, r) <= 80))).sort((a, b) => (b.status === "active") - (a.status === "active"))[0];
       if (same) { if (!waiters.some(w => w.site_id === same.id && w.who === (me ? me.id : "this phone"))) waiters.push({ site_id: same.id, who: me ? me.id : "this phone", created_at: nowIso() }); return { id: same.id, name: same.name, status: same.status, joined: true, waiting: waiters.filter(w => w.site_id === same.id).length }; }
       const si = { id: "s" + uid(), name: r.name.trim(), drop_point: r.drop_point.trim(), handoff: "meet_rider", host_label: null, host_token: "demo" + uid(), lat: r.lat, lng: r.lng, status: "active", requested_by: me ? me.id : "phone", request_note: (r.note || "").trim() || "Added by a customer", created_at: nowIso(), active: true };
       sites.push(si); waiters.push({ site_id: si.id, who: me ? me.id : "this phone", created_at: nowIso() }); return { id: si.id, name: si.name, status: "active", joined: false, waiting: 1 };
@@ -2667,9 +2670,10 @@ function makeSupabaseApi() {
     async creditWallet(user_id, amount, reason) { must(await sb.from("wallet_entries").insert({ user_id, amount: Number(amount), reason, created_by: "coordinator" })); },
     myRole: () => rpc("my_role"),
     claimOwner: () => rpc("claim_owner"),
-    requestSite: async r => { const base = { p_name: r.name, p_drop_point: r.drop_point, p_lat: r.lat, p_lng: r.lng, p_note: r.note || null };
+    requestSite: async r => { const base = { p_name: r.name, p_drop_point: r.drop_point, p_lat: r.lat, p_lng: r.lng, p_note: r.note || null, ...(r.force_new ? { p_force_new: true } : {}) };
       let ep = null; try { const reg = await navigator.serviceWorker?.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); ep = sub ? sub.endpoint : null; } catch (e) {}
-      try { return await rpc("request_site", { ...base, p_endpoint: ep }); } catch (e) { if (/function|p_endpoint/i.test(String(e.message || e))) return rpc("request_site", base); throw e; } },
+      try { return await rpc("request_site", { ...base, p_endpoint: ep }); } catch (e) { if (/function|p_endpoint|p_force_new/i.test(String(e.message || e))) { const { p_force_new, ...old } = base; return rpc("request_site", old); } throw e; } },
+    sendVendorLink: id => msgFn({ action: "vendor_link", kitchen: id }),   // the vendor's page link from the ChopPool WhatsApp number
     kitchenAcceptTerms: t => rpc("kitchen_accept_terms", { p_token: t }),
     async kitchenTermsV(t) { const r = await sb.rpc("kitchen_terms_v", { p_token: t }); return r.error ? null : r.data; },   // update 64
     async kitchenWa(t) { const r = await sb.rpc("kitchen_wa", { p_token: t }); return r.error ? null : r.data !== false; },   // update 66 (null before it)
@@ -3694,7 +3698,8 @@ function openSitePicker(opt) {
 }
 function openRequestSite(here, opt = {}) {
   let pin = here || null, map = null, marker = null; const then = opt.then;
-  openSheet(`${sheetHead("Add your building", "Drop a pin where the rider should come. We check every request and usually add it the same day.")}
+  let forceNew = false;   // update 68: "No, it's different" for a building within 80 m
+  openSheet(`${sheetHead("Add your building", "Drop a pin on your building's entrance. It goes live straight away, so you can order to it today.")}
     ${searchRow("bSearch", "Search: Airport City, Spintex, Legon…")}
     <div class="chips">${useMeChip("bMe")}</div>
     <div id="bResults" class="stack"></div>
@@ -3702,11 +3707,24 @@ function openRequestSite(here, opt = {}) {
     <p class="small muted" id="bPinTxt">Tap the map to drop the pin on your building's entrance.</p>
     <div id="bNear"></div>
     <form id="bForm" class="stack" novalidate>
-      <div><label for="bName">Building name</label><input id="bName" placeholder="Silver Star Tower, Airport City" value="${esc(opt.name || "")}"></div>
+      <div><label for="bName">Building name</label><input id="bName" placeholder="Silver Star Tower, Airport City" value="${esc(opt.name || "")}" autocomplete="off"></div>
+      <div id="bSugg"></div>
       <div><label for="bDrop">Where should food be dropped?</label><input id="bDrop" placeholder="Main gate, reception, porters' lodge"></div>
       <div><label for="bNote">Anything else? (optional)</label><input id="bNote" placeholder="About 200 people work here; security at the gate"></div>
-      <p class="err" id="bErr"></p><button class="btn wide" type="submit">Send request</button>
+      <div id="bSame"></div><p class="small muted" id="bNeed"></p><p class="err" id="bErr"></p><button class="btn wide" type="submit" id="bGo">Add building</button>
     </form>`);
+  // What's still missing (the button waits for a pin, a name and a drop point)
+  const need = () => { const miss = [!pin && "drop a pin on the map", ($("#bName").value.trim().length < 3) && "add the building's name", ($("#bDrop").value.trim().length < 3) && "say where food is dropped"].filter(Boolean);
+    $("#bNeed").textContent = miss.length ? "To add it: " + miss.join(", ") + "." : ""; $("#bGo").disabled = !!miss.length; return !miss.length; };
+  // Similar names already on ChopPool, wherever they are (typed name vs each building's name, before any comma)
+  const sugg = () => { const q = $("#bName").value; const m = q.trim().length >= 3 ? S.sites.map(x => ({ x, sc: nameLike(q, x.name) })).filter(o => o.sc >= .5).sort((a, b) => b.sc - a.sc).slice(0, 3) : [];
+    $("#bSugg").innerHTML = m.length ? `<div class="note"><strong>Already on ChopPool?</strong><div class="stack" style="margin-top:8px">${m.map(o =>
+      `<div class="row"><span>${esc(o.x.name)}${pin && hasPin(o.x) ? ` <span class="muted small">· ${fmtDist(distM(pin, o.x))}</span>` : ""}</span><button class="ghost" type="button" data-use="${esc(o.x.id)}" style="padding:6px 12px">Use this</button></div>`).join("")}</div></div>` : ""; };
+  $("#bName").addEventListener("input", () => { sugg(); need(); }); $("#bDrop").addEventListener("input", need);
+  $("#bSugg").addEventListener("click", e => { const b = e.target.closest("[data-use]"); if (b) setSite(b.dataset.use, then); });
+  $("#bSame").addEventListener("click", e => { const b = e.target.closest("[data-use]"); if (b) return setSite(b.dataset.use, then);
+    if (e.target.closest("#bDiff")) { forceNew = true; $("#bSame").innerHTML = ""; $("#bForm").requestSubmit(); } });
+  sugg(); need();
   const near = () => {
     if (!pin) return;
     const close = S.sites.filter(hasPin).map(x => ({ x, d: distM(pin, x) })).filter(o => o.d <= nearM()).sort((a, b) => a.d - b.d);
@@ -3716,7 +3734,7 @@ function openRequestSite(here, opt = {}) {
       <p class="small muted" style="margin-top:8px">Joining a nearby building fills pools faster and makes delivery cheaper.</p></div>` : "";
   };
   const setPin = (p, zoom) => {
-    pin = p; const L = window.L;
+    pin = p; const L = window.L; forceNew = false; $("#bSame").innerHTML = ""; need(); sugg();
     if (!marker) { marker = L.marker([p.lat, p.lng], { draggable: true, icon: pinIcon(L, "on") }).addTo(map); marker.on("dragend", () => { const ll = marker.getLatLng(); pin = { lat: ll.lat, lng: ll.lng }; near(); }); }
     else marker.setLatLng([p.lat, p.lng]);
     if (zoom) map.setView([p.lat, p.lng], zoom);
@@ -3729,9 +3747,14 @@ function openRequestSite(here, opt = {}) {
   $("#bNear").addEventListener("click", e => { const b = e.target.closest("[data-use]"); if (b) setSite(b.dataset.use, then); });
   $("#bForm").addEventListener("submit", async ev => {
     ev.preventDefault();
-    if (!pin) return ($("#bErr").textContent = "Drop a pin on the map first.");
+    if (!need()) return;
+    // A building within 80 m: ask before adding another
+    const close = forceNew ? null : S.sites.filter(hasPin).map(x => ({ x, d: distM(pin, x) })).filter(o => o.d <= 80).sort((a, b) => a.d - b.d)[0];
+    if (close) { $("#bSame").innerHTML = `<div class="note"><strong>${esc(close.x.name)}</strong> is ${fmtDist(close.d)} away. Is it the same building?
+      <div class="row" style="justify-content:flex-start;gap:8px;margin-top:8px"><button class="btn" type="button" data-use="${esc(close.x.id)}">Yes, use it</button><button class="ghost" type="button" id="bDiff">No, it's different</button></div></div>`;
+      $("#bSame").scrollIntoView({ block: "center", behavior: "smooth" }); return; }
     try {
-      const r = await api.requestSite({ name: $("#bName").value, drop_point: $("#bDrop").value, lat: pin.lat, lng: pin.lng, note: $("#bNote").value });
+      const r = await api.requestSite({ name: $("#bName").value, drop_point: $("#bDrop").value, lat: pin.lat, lng: pin.lng, note: $("#bNote").value, force_new: forceNew });
       if (r.status === "active") {   // live straight away (or it was already on ChopPool): deliver there now
         Object.assign(S, await api.load()); setSite(r.id, null, true);
         openSheet(`<div class="top" style="justify-content:flex-end"><button class="closex" data-close aria-label="Close">${ICON.close}</button></div><span class="success">${ICON.check}</span>
@@ -3744,7 +3767,7 @@ function openRequestSite(here, opt = {}) {
         return;
       }
       openSheet(`<div class="top" style="justify-content:flex-end"><button class="closex" data-close aria-label="Close">${ICON.close}</button></div><span class="success">${ICON.check}</span>
-        <div class="center" style="display:grid;gap:6px"><h2 id="sheetTitle">${r.joined ? "You're on the waitlist" : "Request sent"}</h2>
+        <div class="center" style="display:grid;gap:6px"><h2 id="sheetTitle">${r.joined ? "You're on the waitlist" : "Building added"}</h2>
           <p class="muted">${r.joined ? esc(r.name) + " has already been requested" + (r.waiting > 1 ? ", and " + r.waiting + " people are waiting for it" : "") + ". We've added you to the waitlist." : "We'll check " + esc(r.name) + " and add it to ChopPool, usually the same day."}
           ${local.get("cp_alerts") ? " You'll get an alert when it's live." : ""} Until then, you can order to the nearest building.</p></div>
         ${local.get("cp_alerts") ? "" : `<button class="ghost wide" id="bAlerts">Alert me when it's live</button>`}
@@ -3796,6 +3819,17 @@ function testCard() {
 }
 // update 67: "Near you" distance and the ChopPoolers threshold come from Admin › Settings
 const nearM = () => Math.max(50, Number(S.settings.near_m) || 400), famMin = () => Math.max(1, Number(S.settings.fam_min) || 5);
+// How alike two building names are (0 to 1): the part before any comma, without words every building shares; small typos count as a match
+const NAME_SKIP = new Set("the of and at in on by ltd limited building buildings house houses tower towers hostel hostels hall halls plaza court apartment apartments flat flats office offices block estate estates centre center mall complex residence residences annex annexe hotel".split(" "));
+function nameLike(a, b) {
+  const toks = s => { const all = String(s || "").split(",")[0].toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(w => w.length > 1), key = all.filter(w => !NAME_SKIP.has(w)); return key.length ? key : all; };
+  const A = toks(a), B = toks(b); if (!A.length || !B.length) return 0;
+  const near = (x, y) => x === y || (x.length >= 3 && y.length >= 3 && (x.startsWith(y) || y.startsWith(x))) || (x.length >= 5 && y.length >= 5 && edit1(x, y));
+  return A.filter(x => B.some(y => near(x, y))).length / Math.min(A.length, B.length);
+}
+function edit1(x, y) { if (Math.abs(x.length - y.length) > 1) return false; let i = 0, j = 0, d = 0;
+  while (i < x.length && j < y.length) { if (x[i] === y[j]) { i++; j++; continue; } if (++d > 1) return false; if (x.length > y.length) i++; else if (y.length > x.length) j++; else { i++; j++; } }
+  return d + (x.length - i) + (y.length - j) <= 1; }
 /* ---------- ChopFam (update 61): a building's ChopPoolers, and a ChopPooler's savings ----------
    One small call, cached on the phone for 30 minutes per building, so Home never waits for it. */
 function renderFam() {
@@ -6317,13 +6351,24 @@ async function shrinkForScan(file) {
   return c.toDataURL("image/jpeg", 0.82).split(",")[1];
 }
 // o: { token, have: [names already on the menu], onAdd(rows) }. Without o, it fills the menu editor (root).
+// A photo dropped on an "Upload your menu" box (computers): the box's own click reads it instead of opening the picker
+let menuDrop = null;
+document.addEventListener("dragover", e => { const z = e.target.closest && e.target.closest(".mscan"); if (!z) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; z.classList.add("dropping"); });
+document.addEventListener("dragleave", e => { const z = e.target.closest && e.target.closest(".mscan"); if (z && !z.contains(e.relatedTarget)) z.classList.remove("dropping"); });
+document.addEventListener("drop", e => { const z = e.target.closest && e.target.closest(".mscan"); if (!z) return; e.preventDefault(); z.classList.remove("dropping");
+  const f = [...(e.dataTransfer.files || [])].find(x => /^image\//.test(x.type)); if (!f) return toast("Drop a photo of the menu (JPG or PNG).");
+  menuDrop = f; z.click(); });
 function startMenuScan(root, o) {
-  const ctx = root ? root.dataset.medit : "", token = o ? o.token : ctx.startsWith("vendor:") ? ctx.slice(7) : ctx === "setup" ? decodeURIComponent((location.hash.match(/^#vstart-(.+)$/) || [])[1] || "") : "";
-  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
-  inp.onchange = async () => { const f = inp.files && inp.files[0]; if (!f) return;
+  const ctx = root ? root.dataset.medit : "";
+  // Her setup link or her page: the vendor's own link lets the menu reader work without signing in
+  const token = o ? o.token : ctx.startsWith("vendor:") ? ctx.slice(7) : ctx === "setup" ? (decodeURIComponent((location.hash.match(/^#vstart-(.+)$/) || [])[1] || "") || vendorToken() || "") : "";
+  const read = async f => { if (!f) return;
     openSheet(`${sheetHead("Reading your menu…", "This takes a few seconds")}<div class="scanwait"><span class="spin"></span></div>`);
     let R; try { R = await api.scanMenu(await shrinkForScan(f), token); } catch (er) { closeSheet(); return toast(cleanErr(er)); }
     showMenuScan(root, R || {}, o); };
+  if (menuDrop) { const f = menuDrop; menuDrop = null; return read(f); }
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
+  inp.onchange = () => read(inp.files && inp.files[0]);
   inp.click();
 }
 function showMenuScan(root, R, o) {
@@ -6903,7 +6948,7 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
         <div class="grid2"><div><label for="nkAddr">Pickup address</label><input id="nkAddr" name="address" placeholder="Osu, Oxford Street"></div><div><label for="nkWa">WhatsApp number</label><input id="nkWa" name="whatsapp" inputmode="tel" placeholder="024 123 4567"></div></div>
         <div class="grid2"><div><label for="nkCap">Meals per lunch</label><input id="nkCap" name="capacity" inputmode="numeric" value="45"></div><div><label for="nkDel">Delivery</label><select id="nkDel" name="delivery_mode"><option value="rider">ChopPool rider / Bolt / Yango</option><option value="runner">Vendor's own runner (close by)</option></select></div></div>
         <div class="group"><p class="group-title">Where they cook</p>${searchRow("nkSearch", "Search the area or landmark")}<div id="nkResults" class="stack"></div>
-          <div id="newKitMap" class="map" style="height:220px"></div><p class="small muted" id="nkPin">Search above, or tap the map where they cook. Customers only see vendors with a pin.</p></div>
+          <div id="newKitMap" class="map" style="height:220px"></div><p class="small muted" id="nkPin">Search above, or tap the map where they cook (required). Customers only see vendors with a pin.</p></div>
         <div class="group"><p class="group-title">Days they cook (optional)</p>${autoPicker([])}</div>
         <div class="group"><p class="group-title">Menu</p>${menuEditor([], "admin:new", true)}</div>
         <p class="err" data-err></p><button class="btn wide">Add vendor</button></form>`;
@@ -6942,7 +6987,7 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
           <div class="stack" style="gap:6px">${ds.map(x => `<div class="row" style="justify-content:space-between;gap:8px"><span>${esc(sName(x.site_id) || "A building")} · <b>${x.pct}% off</b></span><button class="ghost" data-act="disc-remove" data-site="${esc(x.site_id)}" style="padding:6px 12px">Remove</button></div>`).join("")}</div></div>` : ""; })()}
         ${k.parent_id ? `<p class="small">Branch of <b>${esc((A.kitchens.find(x => x.id === k.parent_id) || {}).public_name || "another vendor")}</b>: she signs in with the main vendor's number and PIN.</p>` : ""}
         ${k.added_by_customer ? `<p class="small muted">Added by a customer: only their building sees this vendor.</p><button class="ghost" data-act="kitchen-listall" style="justify-self:start">List for all nearby buildings</button>` : ""}
-        <div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap"><button class="ghost" data-act="kitchen-save">Save</button>${sendLink(k.whatsapp, MSG.sellerPage(k))}<button class="ghost" data-act="kitchen-copy">Copy link</button><button class="ghost" data-act="kitchen-reset">Reset link</button><button class="ghost" data-act="vform-parent">${k.parent_id ? "Branch settings" : "Link as branch of…"}</button><button class="ghost" data-act="kitchen-wa">${k.wa_alerts === false ? "WhatsApp alerts: off" : "WhatsApp alerts: on"}</button><button class="ghost" data-act="kitchen-remove" style="color:var(--danger)">Remove</button></div>
+        <div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap"><button class="ghost" data-act="kitchen-save">Save</button>${k.whatsapp ? `<button class="wa quiet" data-act="kitchen-send" style="padding:8px 12px">${ICON.wa} Send link</button>` : ""}<button class="ghost" data-act="kitchen-copy">Copy link</button><button class="ghost" data-act="kitchen-reset">Reset link</button><button class="ghost" data-act="vform-parent">${k.parent_id ? "Branch settings" : "Link as branch of…"}</button><button class="ghost" data-act="kitchen-wa">${k.wa_alerts === false ? "WhatsApp alerts: off" : "WhatsApp alerts: on"}</button><button class="ghost" data-act="kitchen-remove" style="color:var(--danger)">Remove</button></div>
         <p class="group-title">Menu</p>
         ${menuEditor(items.filter(i => i.kitchen_id === k.id).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)), "admin:" + k.id, true)}
         </div></details>`; }).join("") || `<p class="muted">No vendors match.</p>`}</div>`;
@@ -6992,7 +7037,7 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
         <div class="grid2"><div><label for="nsName">Building name</label><input id="nsName" name="name" placeholder="Heritage Tower, Ridge"></div><div><label for="nsDrop">Drop point</label><input id="nsDrop" name="drop_point" placeholder="Lobby security desk"></div></div>
         <div class="grid2"><div><label for="nsHand">Handoff</label><select id="nsHand" name="handoff"><option value="meet_rider">Meet the rider</option><option value="host">Drop-point host</option></select></div><div><label for="nsHost">Host</label><input id="nsHost" name="host_label" placeholder="the security desk in the lobby"></div></div>
         ${searchRow("nsSearch", "Search the building or area")}<div id="nsResults" class="stack"></div>
-        <div id="newSiteMap" class="map" style="height:260px"></div><p class="small muted" id="nsPin">Search above, or tap the map to place the building's pin.</p>
+        <div id="newSiteMap" class="map" style="height:260px"></div><p class="small muted" id="nsPin">Search above, or tap the map to place the building's pin (required).</p>
         <p class="err" data-err></p><button class="btn">Add building</button></form>`;
     if (sub === "list") {
       const list = sorted(active, "s", liveS, x => x.name, x => x.active ? "a" : "b");
@@ -7433,6 +7478,11 @@ async function adminClick(e) {
         ...(kc.querySelector("[data-autopick]") ? { auto_days: pickedDays(kc.querySelector("[data-autopick]")) } : {}),
         ...(fval(kc, "is_test") !== undefined && fval(kc, "is_test") !== !!k.is_test ? { is_test: fval(kc, "is_test") } : {}) }).then(async () => Object.assign(S, await api.load())), feeMsg);
     }
+    // Send her page link from the ChopPool WhatsApp number; if that can't go, open it in your own WhatsApp as before
+    if (act === "kitchen-send") { t.disabled = true;
+      try { const r = await api.sendVendorLink(k.id); toast("Link sent to " + fmtPhone(k.whatsapp) + (r.channel === "sms" ? " by SMS" : " on WhatsApp") + "."); }
+      catch (err) { openSheet(`${sheetHead("Send it from your WhatsApp", "ChopPool couldn't send it automatically" + (cleanErr(err) ? ": " + esc(cleanErr(err)) : "") + ".")}<a class="btn wide" href="${wa(k.whatsapp)}?text=${encodeURIComponent(MSG.sellerPage(k))}" target="_blank" rel="noopener" data-close>${ICON.wa} Open WhatsApp</a>`); }
+      t.disabled = false; return; }
     if (act === "kitchen-pin") return openPinSheet("Where is " + k.name + "?", hasPin(k) ? k : null, pin => run(() => api.updateKitchen(k.id, { lat: pin.lat, lng: pin.lng }).then(async () => Object.assign(S, await api.load())), "Location saved"));
     if (act === "kitchen-remove") return confirmRemove("Remove " + k.name + "?", "Customers will no longer see this menu. If it has past orders, it's archived so your records stay complete.", () => api.removeKitchen(k.id));
     if (act === "kitchen-reset") { const b = new Uint8Array(9); crypto.getRandomValues(b); return run(() => api.updateKitchen(k.id, { token: [...b].map(x => x.toString(16).padStart(2, "0")).join("") }), "New link made. The old one no longer works."); }
@@ -7599,6 +7649,7 @@ async function adminSubmit(e) {
       if (w && !/^0\d{9}$/.test(w)) return fail("Enter a 10-digit WhatsApp number starting with 0.");
       const menu = f.querySelector("[data-medit]") ? readMenu(f.querySelector("[data-medit]")).filter(d => !d.removed) : [];
       { const bad = menuProblem(menu); if (bad) return fail(bad); }
+      if (!S.newKitPin) return fail("Place where they cook on the map. Customers only see vendors with a pin.");
       const pick = f.querySelector("[data-autopick]"), pin = S.newKitPin || {};
       const x = await api.addKitchen({ name: v("name"), public_name: v("public_name"), tagline: v("tagline") || null, address: v("address") || null, whatsapp: w || null, capacity: Number(v("capacity")) || 45, delivery_mode: v("delivery_mode"),
         ...(pin.lat != null ? { lat: pin.lat, lng: pin.lng } : {}), ...(pick && pickedDays(pick).length ? { auto_days: pickedDays(pick) } : {}) });
@@ -7607,6 +7658,7 @@ async function adminSubmit(e) {
     }
     if (f.dataset.form === "site") {
       if (v("name").length < 3 || v("drop_point").length < 3) return fail("Add the building name and the drop point.");
+      if (!S.newSitePin) return fail("Place the building's pin on the map.");
       const pin = S.newSitePin || {};
       await api.addSite({ name: v("name"), drop_point: v("drop_point"), handoff: v("handoff"), host_label: v("host_label") || null, lat: pin.lat ?? null, lng: pin.lng ?? null });
       toast("Building added");

@@ -493,6 +493,15 @@ Deno.serve(async (req) => {
       if (k.invite_status !== "pending") return json({ status: k.invite_status });
       return json(await sendInvite(k.id));
     }
+    if (p.action === "vendor_link") {   // team: send a vendor her page link from the ChopPool number (template vendor_page_link; SMS if WhatsApp can't)
+      if (!(await isTeam(await caller(req)))) return json({ error: "Only the ChopPool team can do this." }, 403);
+      const { data: k } = await db.from("kitchens").select("id, public_name, phone, token, archived").eq("id", String(p.kitchen || "")).maybeSingle();
+      if (!k || k.archived) return json({ error: "Vendor not found." }, 404);
+      if (!k.phone) return json({ error: "Add the vendor's WhatsApp number first." }, 400);
+      const r = await deliver("vendor_link", k.phone, [env("WA_TEMPLATE_VENDOR_LINK", "vendor_page_link"), [k.public_name], k.token],
+        `Hello ${k.public_name}, this is your ChopPool page. Confirm the days you cook, see each pool's orders, and mark food ready. Keep this link private: ${APP}/?k=${k.token}`, k.id);
+      return r.ok ? json({ ok: true, channel: r.channel }) : json({ error: "It didn't go through (" + (r.error || "no channel") + ")" }, 502);
+    }
     if (p.action === "vendor_code") {   // Forgot PIN
       const phone = ghPhone(p.phone);
       if (!phone) return json({ error: "Enter your 10-digit phone number, like 024 123 4567." }, 400);
