@@ -8,7 +8,7 @@ const { chromium, phone, ok, txt } = require('./h');
     await p.clock.fastForward('45:00');
     await p.evaluate(() => location.hash = '#kitchen-demok1'); await p.waitForSelector('[data-kall]', { timeout: 15000 }).catch(() => {}); await p.waitForTimeout(600);
     const nx = await txt(p, '.nextup'), pools = await p.locator('article.vpool').count();
-    if (scheme === 'light') ok(/Orders are closed: \d+ meals( for \d buildings)?\. All set\? Confirm to let customers know you're packing\./.test(nx) && await p.locator('[data-kall]').count() === 1, 't.1', 'one Confirm batch for the day', nx.replace(/\n/g, ' | '));
+    console.log('NX', nx); if (scheme === 'light') ok(/Orders are closed: \d+ meals( for \d buildings)?\. All set\? Confirm to let customers know you're packing\./.test(nx) && await p.locator('[data-kall]').count() === 1, 't.1', 'one Confirm batch for the day', nx.replace(/\n/g, ' | '));
     const recv = await txt(p, '.vrecv');
     if (scheme === 'light') ok(/You receive today\s*GHS\s?[\d.,]+/.test(recv) && /Food GHS/.test(recv), 't.2', 'You receive on the Make card', recv.replace(/\n/g, ' | '));
     await p.screenshot({ path: `/tmp/today66-${scheme}.png`, fullPage: false });

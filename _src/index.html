@@ -114,6 +114,9 @@ p { margin: 0; }
 .place .eyebrow { display: flex; gap: 4px; align-items: center; }
 .place strong { font-family: var(--font-display); font-size: 19px; font-weight: 700; display: flex; align-items: center; gap: 2px; min-width: 0; }
 #famEyebrow.fam { text-transform: none; letter-spacing: 0; }
+.pwwrap { position: relative; display: block; } .pwwrap > input { width: 100%; padding-right: 48px; }
+.pweye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 12px; background: none; color: var(--muted); padding: 0; cursor: pointer; }
+.pweye:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } .pweye svg { width: 20px; height: 20px; }
 .yearcard { display: grid; gap: 12px; padding: 16px; border-radius: 20px; background: var(--accent-soft); color: var(--ink); animation: famIn .28s ease-out both; transition: opacity .2s, transform .2s; }
 .yearcard.out { opacity: 0; transform: translateY(-6px); } .yc-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .yc-h small { display: block; font-size: 13px; font-weight: 700; color: var(--accent); } .yc-h b { display: block; font-family: var(--font-display); font-size: 20px; line-height: 1.2; margin-top: 2px; }
@@ -2800,6 +2803,8 @@ const GLYPH = {
   x: '<svg class="gl" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
 };
 const ICON = {
+  eye: SV(`<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>`),
+  eyeOff: SV(`<path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>`),
   chat: SV(`<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 10.5h7M8.5 14h4.5"/>`),
   bell: SV(`<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>`),
   auto: SV(`<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>`),
@@ -3794,6 +3799,17 @@ function testCard() {
     ${A.test.pools.length ? `<div class="stack" style="gap:6px">${A.test.pools.map(p => `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><span class="small">${nm(A.kitchens, p.kitchen_id)} → ${nm(A.sites, p.site_id)} · ${p.meals} meal${p.meals === 1 ? "" : "s"} · ${esc(STEP_LABEL[p.status] || p.status)}</span>${next[p.status] ? `<button class="ghost" data-act="test-step" data-pool="${esc(p.id)}" data-to="${next[p.status][0]}">${next[p.status][1]}</button>` : ""}</div>`).join("")}</div>` : `<p class="small muted">No test orders on this day.</p>`}
     <button class="ghost" data-act="test-clear" style="justify-self:start">Clear test data</button></section>`;
 }
+// Show/hide eye on every password and PIN box, wherever it's drawn (one light observer, no change to the forms themselves)
+function addEyes(root) {
+  (root.querySelectorAll ? root : document).querySelectorAll('input[type="password"]:not([data-eye])').forEach(inp => {
+    inp.dataset.eye = "1"; const w = document.createElement("span"); w.className = "pwwrap"; inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+    const b = document.createElement("button"); b.type = "button"; b.className = "pweye"; b.setAttribute("aria-label", "Show password"); b.setAttribute("aria-pressed", "false"); b.innerHTML = ICON.eye; w.appendChild(b);
+    b.addEventListener("click", () => { const show = inp.type === "password"; inp.type = show ? "text" : "password"; b.innerHTML = show ? ICON.eyeOff : ICON.eye;
+      b.setAttribute("aria-label", show ? "Hide password" : "Show password"); b.setAttribute("aria-pressed", String(show)); inp.focus({ preventScroll: true }); });
+  });
+}
+new MutationObserver(ms => { if (ms.some(m => m.addedNodes.length)) addEyes(document); }).observe(document.documentElement, { childList: true, subtree: true });
+document.addEventListener("DOMContentLoaded", () => addEyes(document));
 // update 67: "Near you" distance and the ChopPoolers threshold come from Admin › Settings
 const nearM = () => Math.max(50, Number(S.settings.near_m) || 400), famMin = () => Math.max(1, Number(S.settings.fam_min) || 5);
 /* ---------- ChopFam (update 61): a building's ChopPoolers, and a ChopPooler's savings ----------
