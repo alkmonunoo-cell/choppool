@@ -71,9 +71,15 @@ async function whatsapp(payload: Record<string, unknown>): Promise<Sent> {
     const r = await fetch(GRAPH(), { method: "POST", headers: { Authorization: "Bearer " + env("WHATSAPP_TOKEN"), "Content-Type": "application/json" },
       body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...payload }) });
     const out = await r.json().catch(() => ({}));
-    if (!r.ok) return { ok: false, error: "whatsapp " + r.status + ": " + (out?.error?.error_data?.details || out?.error?.message || "error") };
+    if (!r.ok) return failed(String(payload.to || ""), "whatsapp " + r.status + ": " + (out?.error?.error_data?.details || out?.error?.message || "error") + (out?.error?.code ? " (code " + out.error.code + ")" : ""));
     return { ok: true, ref: out?.messages?.[0]?.id };
-  } catch (e) { return { ok: false, error: "whatsapp: " + (e as Error).message }; }
+  } catch (e) { return failed(String(payload.to || ""), "whatsapp: " + (e as Error).message); }
+}
+// Every failed WhatsApp send shows in the function's logs and in msg_log (kind wa_failed), so a missing reply can be traced
+async function failed(to: string, error: string): Promise<Sent> {
+  console.error("WhatsApp send failed", to, error);
+  await log("wa_failed", to || null, "whatsapp", "failed", error);
+  return { ok: false, error };
 }
 const waTemplate = (to: string, name: string, body: string[], button?: string) => whatsapp({
   to, type: "template",
@@ -380,7 +386,10 @@ async function busyToday(ks: any[], d: string) {
 }
 // true when the message came from a vendor (handled here, no general auto-reply)
 async function fromVendor(m: any, from: string) {
-  const { data: ks } = await db.rpc("wa_kitchens", { p_phone: from }); if (!ks || !ks.length) return false;
+  const { data: ks, error: ke } = await db.rpc("wa_kitchens", { p_phone: from });
+  if (ke) console.error("wa_kitchens", ke.message);
+  if (!ks || !ks.length) { console.log("Message from a number that isn't a vendor's", from, m.type); return false; }
+  console.log("Vendor message", ks[0].public_name, m.type, m.type === "button" ? m.button?.payload : m.type === "interactive" ? (m.interactive?.button_reply?.id || m.interactive?.list_reply?.id) : "");
   const id = m.type === "button" ? String(m.button?.payload || "") : m.type === "interactive" ? String(m.interactive?.button_reply?.id || m.interactive?.list_reply?.id || "") : "";
   const typed = m.type === "text" ? String(m.text?.body || "") : "";
   const { data: fresh } = await db.from("wa_inbox").upsert({ id: String(m.id), phone: from, kitchen_id: ks[0].id, body: (id || typed || "[" + m.type + "]").slice(0, 500) }, { onConflict: "id", ignoreDuplicates: true }).select("id");

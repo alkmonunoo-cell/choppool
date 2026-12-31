@@ -4,6 +4,7 @@ Each release can be undone with `git revert <commit>` (app) plus the database no
 
 ## 31 Dec 2026 · Clearer vendor dish counts, agreement and tour on new phones
 - WhatsApp: dish counts read "Banku and Okro × 3" (was "3 Banku and Okro"), in the orders-closed message, the new-pool alerts and the full list. Totals read "Jollof × 4 (GHS 40 each) = GHS 160"; extras "(+ Egg × 3)". Functions: sms, notify. Test: tests/e2e/walist.js.
+- sms function: every failed WhatsApp send is logged (function logs and msg_log kind `wa_failed`, with Meta's error code), and each vendor tap or reply is logged with the vendor's name, so a missing reply can be traced.
 - Vendor and rider pages: the tester agreement now shows on its own; the quick tour ("How this page works") only comes after it. On a new phone, a vendor or rider who already agreed goes straight to her page, with no agreement or tour (Help › See the quick tour again still works). Test: tests/e2e/v71.js.
 
 ## 31 Dec 2026 · Quieter pool card hints
