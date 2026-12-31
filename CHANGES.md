@@ -2,6 +2,13 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 31 Dec 2026 · Building areas ("InvestCorp · Dzorwulu") (update 72)
+- Each building has an **Area**, shown after its name wherever a building is named: the header (a long name shortens so the area always shows), building picker and chips, pools, orders, shares, discounts, the vendor and rider pages, the drop-point page, team screens and every vendor/rider WhatsApp message. No area: just the name; a name that already says the area isn't repeated.
+- Adding a building: a new Area box fills itself from the pin (OpenStreetMap), and can be changed. The "Already on ChopPool?" and "Same building?" prompts show the area.
+- A building with the same name more than 1 km away is now a different building (one company, two offices); nearby it's still the same one.
+- Team Buildings: Area on each building card, and "Fill in from the map" fills every missing area from its pin (then check and change any).
+- Database: sites.area, site_label(), public_sites, kitchen_view, rider_view, host_view, request_site (p_area). Functions: sms, notify. Tests: tests/db/t72.sql (t68 R3 updated), tests/e2e/a72.js.
+
 ## 31 Dec 2026 · Income statement: revenue after cashback and customer credits
 - Revenue now shows delivery **after** cashback (Delivery charged, less delivery cashback) and customer credits net of what vendors paid back, both as reductions of revenue (IFRS 15: money returned to customers is not a cost). Direct costs are now trips and Paystack fees only. Profit is unchanged; margins are now on the real revenue (Dec 2026: revenue GHS 86, gross margin 33%, instead of GHS 223 and 13%).
 - A note under the title explains the basis (agent for food; only the commission counts). Test: tests/e2e/i71.js (checks the old and new statements give the same profit).

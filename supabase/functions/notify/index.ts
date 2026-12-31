@@ -3,6 +3,8 @@
 // sends each alert once (push_log), and removes phones that have switched alerts off.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
+// update 72: "InvestCorp · Dzorwulu", the building's name with its area (just the name when there's none, or the name already says it)
+const label = (x: any): string => { if (!x || !x.name) return ""; const a = String(x.area || "").trim(); return a && !String(x.name).toLowerCase().includes(a.toLowerCase()) ? x.name + " · " + a : String(x.name); };
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -142,25 +144,25 @@ async function poolEvents(poolId: string, opened = false, actor: any = null) {
   const notMe = (o: any) => !actor || (actor.user_id ? o.user_id !== actor.user_id : o.id !== actor.id && o.phone !== actor.phone);
   const cust = (skipActor = false) => customerSubs(skipActor ? live.filter(notMe) : live), url = APP + "/#order";
   if (p.status === "waiting" && await once("new_pool:" + p.id))
-    await send(await kitchenSubs(k.id), "New pool at " + site.name, laterDay(p) ? "Customers want lunch from you on " + dayName(p.order_date) + ". Confirm you're cooking by " + ampm(s.next_day_confirm_by || "08:30") + " that morning."
+    await send(await kitchenSubs(k.id), "New pool at " + label(site), laterDay(p) ? "Customers want lunch from you on " + dayName(p.order_date) + ". Confirm you're cooking by " + ampm(s.next_day_confirm_by || "08:30") + " that morning."
       : "Customers want lunch from you today. Confirm you're cooking by " + hhmm(waitUntil(p, s)) + ".", APP + "/#kitchen-" + k.token, "pool-" + p.id);
   if (p.status === "waiting" && meals) {
     const by = laterDay(p) ? ampm(s.next_day_confirm_by || "08:30") + " on " + dayName(p.order_date) : hhmm(waitUntil(p, s));
-    await vendorWA(k, "newpool:" + p.id, "vendor_new_pool", [k.public_name, site.name, mealsTxt(meals), by],
-      "ChopPool: new lunch pool at " + site.name + ", " + mealsTxt(meals) + " so far. Confirm you're cooking by " + by + ".");
+    await vendorWA(k, "newpool:" + p.id, "vendor_new_pool", [k.public_name, label(site), mealsTxt(meals), by],
+      "ChopPool: new lunch pool at " + label(site) + ", " + mealsTxt(meals) + " so far. Confirm you're cooking by " + by + ".");
   }
   // The vendor is already cooking (always cooking, or confirmed for the day): the pool opened by itself, so tell them it started
   if (p.status === "collecting" && meals && !(await seen("new_pool:" + p.id)) && await once("auto_start:" + p.id))
-    await send(await kitchenSubs(k.id), "New pool at " + site.name, meals + " meal" + (meals > 1 ? "s" : "") + " so far. Orders close at " + ampm(s.cutoff) + "; you'll get the final count then.", APP + "/#kitchen-" + k.token, "pool-" + p.id);
+    await send(await kitchenSubs(k.id), "New pool at " + label(site), meals + " meal" + (meals > 1 ? "s" : "") + " so far. Orders close at " + ampm(s.cutoff) + "; you'll get the final count then.", APP + "/#kitchen-" + k.token, "pool-" + p.id);
   // Already cooking that day: just so she knows (nothing to confirm). Its own template: vendor_pool_open.
   if (p.status === "collecting" && meals)
-    await vendorWA(k, "newpool:" + p.id, "vendor_pool_open", [k.public_name, site.name, mealsTxt(meals), ampm(s.cutoff)],
-      "ChopPool: a new lunch pool opened at " + site.name + ", " + mealsTxt(meals) + " so far. Nothing to confirm. Orders close at " + ampm(s.cutoff) + ", then we send the final count.");
+    await vendorWA(k, "newpool:" + p.id, "vendor_pool_open", [k.public_name, label(site), mealsTxt(meals), ampm(s.cutoff)],
+      "ChopPool: a new lunch pool opened at " + label(site) + ", " + mealsTxt(meals) + " so far. Nothing to confirm. Orders close at " + ampm(s.cutoff) + ", then we send the final count.");
   if (opened && p.status === "collecting" && meals && await once("pool_open:" + p.id))
-    await send(await cust(), k.public_name + " is cooking", "Your pool at " + site.name + " is open. Share it so delivery gets cheaper.", url, "pool-" + p.id, "confirm");
+    await send(await cust(), k.public_name + " is cooking", "Your pool at " + label(site) + " is open. Share it so delivery gets cheaper.", url, "pool-" + p.id, "confirm");
   const poolSize = Math.max(5, Math.min(Number(k.pool_size || s.max_meals), Number(s.pool_ceiling || 15)));   // the vendor's pool size (update 28)
   if (p.status === "collecting" && meals === poolSize - 1 && await once("seat1:" + p.id))
-    await send(await cust(true), "1 seat left", "Your pool at " + site.name + " is almost full. Delivery is at its lowest.", url, "pool-" + p.id, "almost");
+    await send(await cust(true), "1 seat left", "Your pool at " + label(site) + " is almost full. Delivery is at its lowest.", url, "pool-" + p.id, "almost");
   // ChopFam (update 61): as the pool grows (3, 5, 8, 12, 16, 20 people), tell those already in it that new ChopPoolers joined.
   // Skipped when the pool is nearly full ("1 seat left" says it then). Newcomers aren't told about themselves.
   if (p.status === "collecting" && actor && meals < poolSize - 1) {
@@ -182,7 +184,7 @@ async function poolEvents(poolId: string, opened = false, actor: any = null) {
   // update 67: test pools never alert riders
   if (p.rider_id && !p.is_test && !["delivered", "cancelled"].includes(p.status) && await once("rider:" + p.id + ":" + p.rider_id)) {
     const { data: r } = await db.from("riders").select("*").eq("id", p.rider_id).single();
-    if (r) await send(await riderSubs(r.id), "New pickup", k.public_name + " → " + site.name + ", " + meals + " meals.", APP + "/#rider-" + r.token, "rider-" + p.id);
+    if (r) await send(await riderSubs(r.id), "New pickup", k.public_name + " → " + label(site) + ", " + meals + " meals.", APP + "/#rider-" + r.token, "rider-" + p.id);
   }
 }
 const quoteMins = (o: any) => o.quote_pay_by ? Math.max(1, Math.round((Date.parse(o.quote_pay_by) - Date.now()) / 6e4)) : 15;
@@ -251,8 +253,8 @@ async function vendorShortUpdates() {
     if (!k || k.wa_alerts === false || k.wa_orders === false || !env("WHATSAPP_TOKEN")) { for (const x of byK[kid]) await once("washort:" + x.id); continue; }
     const { data: os } = await db.from("orders").select("id,code,pool_id").in("id", byK[kid].map((x) => x.order_id));
     const { data: ps } = await db.from("pools").select("id,site_id").in("id", (os || []).map((o: any) => o.pool_id));
-    const { data: sts } = await db.from("sites").select("id,name").in("id", (ps || []).map((p: any) => p.site_id));
-    const site = (o: any) => { const p = (ps || []).find((y: any) => y.id === o?.pool_id); return (sts || []).find((y: any) => y.id === p?.site_id)?.name || ""; };
+    const { data: sts } = await db.from("sites").select("id,name,area").in("id", (ps || []).map((p: any) => p.site_id));
+    const site = (o: any) => { const p = (ps || []).find((y: any) => y.id === o?.pool_id); return label((sts || []).find((y: any) => y.id === p?.site_id)); };
     const lines = byK[kid].map((x) => { const o = (os || []).find((y: any) => y.id === x.order_id);
       return "*" + (o?.code || "") + "* " + site(o) + ": " + (x.status === "swapped" ? "pack " + x.swap_to + " instead of " + x.name : x.credited === "cancelled" ? "cancelled, don't pack it" : "don't pack " + x.name + " (refunded)"); });
     const { data: mo } = await db.rpc("kitchen_day_money", { p_token: k.token, p_date: byK[kid][0].order_date });
@@ -334,9 +336,9 @@ async function tick() {
         const [{ data: k }, { data: site }, { data: os }] = await Promise.all([db.from("kitchens").select("*").eq("id", p.kitchen_id).single(), db.from("sites").select("*").eq("id", p.site_id).single(),
           db.from("orders").select("qty").eq("pool_id", p.id).neq("status", "cancelled")]);
         const n = (os || []).reduce((a: number, o: any) => a + o.qty, 0);
-        if (k && n) await send(await kitchenSubs(k.id), "Customers are waiting", n + " meal" + (n > 1 ? "s" : "") + " for " + site.name + " on " + dayName(p.order_date) + ". Confirm you're cooking by " + until.toISOString().slice(11, 16) + ".", APP + "/#kitchen-" + k.token, "pool-" + p.id);
-        if (k && n && slot === "morning") await vendorWA(k, "remind:" + p.id, "vendor_reminder", [k.public_name, site.name, mealsTxt(n), hhmm(until)],
-          "ChopPool: customers at " + site.name + " are waiting for " + mealsTxt(n) + ". Confirm you're cooking by " + hhmm(until) + " or the pool closes.");
+        if (k && n) await send(await kitchenSubs(k.id), "Customers are waiting", n + " meal" + (n > 1 ? "s" : "") + " for " + label(site) + " on " + dayName(p.order_date) + ". Confirm you're cooking by " + until.toISOString().slice(11, 16) + ".", APP + "/#kitchen-" + k.token, "pool-" + p.id);
+        if (k && n && slot === "morning") await vendorWA(k, "remind:" + p.id, "vendor_reminder", [k.public_name, label(site), mealsTxt(n), hhmm(until)],
+          "ChopPool: customers at " + label(site) + " are waiting for " + mealsTxt(n) + ". Confirm you're cooking by " + hhmm(until) + " or the pool closes.");
       }
     }
     if (p.status === "waiting" && !laterDay(p)) {
@@ -347,9 +349,9 @@ async function tick() {
         const [{ data: k }, { data: site }, { data: os }] = await Promise.all([db.from("kitchens").select("*").eq("id", p.kitchen_id).single(), db.from("sites").select("*").eq("id", p.site_id).single(),
           db.from("orders").select("qty").eq("pool_id", p.id).neq("status", "cancelled")]);
         const n = (os || []).reduce((a: number, o: any) => a + o.qty, 0);
-        if (k && n) await send(await kitchenSubs(k.id), "Customers are waiting", n + " meal" + (n > 1 ? "s" : "") + " for " + site.name + ". Confirm you're cooking: " + left + " minutes left.", APP + "/#kitchen-" + k.token, "pool-" + p.id);
-        if (k && n) await vendorWA(k, "remind:" + p.id, "vendor_reminder", [k.public_name, site.name, mealsTxt(n), hhmm(until)],
-          "ChopPool: customers at " + site.name + " are waiting for " + mealsTxt(n) + ". Confirm you're cooking by " + hhmm(until) + " or the pool closes.");
+        if (k && n) await send(await kitchenSubs(k.id), "Customers are waiting", n + " meal" + (n > 1 ? "s" : "") + " for " + label(site) + ". Confirm you're cooking: " + left + " minutes left.", APP + "/#kitchen-" + k.token, "pool-" + p.id);
+        if (k && n) await vendorWA(k, "remind:" + p.id, "vendor_reminder", [k.public_name, label(site), mealsTxt(n), hhmm(until)],
+          "ChopPool: customers at " + label(site) + " are waiting for " + mealsTxt(n) + ". Confirm you're cooking by " + hhmm(until) + " or the pool closes.");
         break;
       }
     }
@@ -366,13 +368,13 @@ async function tick() {
   const { data: waits } = await db.from("site_waiters").select("*").is("notified_at", null).limit(500);
   if (waits && waits.length) {
     const ids = [...new Set(waits.map((w: any) => w.site_id))];
-    const { data: live } = await db.from("sites").select("id,name,status").in("id", ids).eq("status", "active");
+    const { data: live } = await db.from("sites").select("id,name,area,status").in("id", ids).eq("status", "active");
     for (const si of live || []) {
       const ws = waits.filter((w: any) => w.site_id === si.id), eps = ws.map((w: any) => w.endpoint).filter(Boolean), us = ws.map((w: any) => w.user_id).filter(Boolean);
       const subs: any[] = [];
       if (eps.length) subs.push(...((await db.from("push_subs").select("*").in("endpoint", eps)).data || []));
       if (us.length) subs.push(...((await db.from("push_subs").select("*").in("user_id", us)).data || []));
-      if (await once("site_live:" + si.id)) await send(forWho(subs, { users: us }), si.name + " is on ChopPool", "Your building is live. Start a pool and others there can join it.", APP + "/#order", "site-" + si.id);
+      if (await once("site_live:" + si.id)) await send(forWho(subs, { users: us }), label(si) + " is on ChopPool", "Your building is live. Start a pool and others there can join it.", APP + "/#order", "site-" + si.id);
       await db.from("site_waiters").update({ notified_at: new Date().toISOString() }).eq("site_id", si.id).is("notified_at", null);
     }
   }
@@ -392,7 +394,7 @@ async function tick() {
       const siteOf: Record<string, string> = {};
       if (users.length) { const { data: last } = await db.from("orders").select("user_id,site_id,created_at").in("user_id", users).order("created_at", { ascending: false }).limit(2000);
         (last || []).forEach((o: any) => { if (!siteOf[o.user_id]) siteOf[o.user_id] = o.site_id; }); }
-      const { data: sites } = await db.from("sites").select("id,name"); const sName: Record<string, string> = {}; (sites || []).forEach((x: any) => { sName[x.id] = x.name; });
+      const { data: sites } = await db.from("sites").select("id,name,area"); const sName: Record<string, string> = {}; (sites || []).forEach((x: any) => { sName[x.id] = label(x); });
       const groups: Record<string, any[]> = {};
       left.forEach((x: any) => { const nm = (x.user_id && sName[siteOf[x.user_id]]) || ""; (groups[nm] = groups[nm] || []).push(x); });
       for (const nm of Object.keys(groups)) {
@@ -409,9 +411,9 @@ async function tick() {
     for (const p of todays) {
       if (!await once("closed:" + p.id)) continue;
       const [{ data: os }, { data: site }] = await Promise.all([db.from("orders").select("*").eq("pool_id", p.id).in("status", ["paid", "collected"]),
-        db.from("sites").select("name").eq("id", p.site_id).single()]);
+        db.from("sites").select("name,area").eq("id", p.site_id).single()]);
       const live = os || []; if (!live.length) continue;
-      const meals = live.reduce((t: number, o: any) => t + o.qty, 0), codes = new Set(live.map((o: any) => o.code)).size, at = site ? site.name : "your building";
+      const meals = live.reduce((t: number, o: any) => t + o.qty, 0), codes = new Set(live.map((o: any) => o.code)).size, at = site ? label(site) : "your building";
       if (codes === 1) await send(await customerSubs(live), "Orders are closed", "You're the only one in your pool at " + at + ". Your lunch still comes; the full delivery applies.", APP + "/#order", "closed-" + p.id, "solo");
       else await send(await customerSubs(live), "Orders are closed", "Your pool at " + at + " has " + meals + " meals. Delivery is shared, and your cashback comes after lunch.", APP + "/#order", "closed-" + p.id, "confirm");
     }
@@ -432,7 +434,7 @@ async function tick() {
         const list = Object.entries(by).sort((a, b) => b[1] - a[1]), dishes = list.slice(0, 4).map(([d, q]) => d + " × " + q).join(", ") + (list.length > 4 ? " and more" : "");
         // update 66: per building, with [See my orders] (she replies, so the full list can follow as plain messages) and [Open my page]
         const paidOs = (os || []).filter((o: any) => ["paid", "collected"].includes(o.status) && !["quote_requested", "quoted"].includes(o.status));
-        const { data: sts } = await db.from("sites").select("id,name").in("id", byK[kid].map((p: any) => p.site_id)); const sNames: Record<string, string> = {}; (sts || []).forEach((x: any) => { sNames[x.id] = x.name; });
+        const { data: sts } = await db.from("sites").select("id,name,area").in("id", byK[kid].map((p: any) => p.site_id)); const sNames: Record<string, string> = {}; (sts || []).forEach((x: any) => { sNames[x.id] = label(x); });
         const nb = new Set(paidOs.map((o: any) => o.pool_id)).size, line = closedLine(byK[kid], paidOs, sNames) || dishes;
         await vendorWA(k, "closed:" + kid + ":" + today, "vendor_orders_list", [k.public_name, mealsTxt(n) + " for " + nb + " building" + (nb === 1 ? "" : "s"), line, ampm(ready)],
           "ChopPool: orders closed. " + mealsTxt(n) + " today (" + dishes + "). Ready by " + ampm(ready) + ".",

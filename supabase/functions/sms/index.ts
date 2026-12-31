@@ -20,6 +20,8 @@
 //   Optional: SMS_SENDER (ChopPool), WHATSAPP_LANG (en), WHATSAPP_API_VERSION (v24.0), APP_URL (https://choppool.com)
 // Deploy with "Verify JWT" OFF: this function checks every caller itself.
 import { createClient } from "npm:@supabase/supabase-js@2";
+// update 72: "InvestCorp · Dzorwulu", the building's name with its area (just the name when there's none, or the name already says it)
+const label = (x: any): string => { if (!x || !x.name) return ""; const a = String(x.area || "").trim(); return a && !String(x.name).toLowerCase().includes(a.toLowerCase()) ? x.name + " · " + a : String(x.name); };
 
 const env = (k: string, d = "") => Deno.env.get(k) || d;
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
@@ -121,9 +123,9 @@ async function sendInvite(kitchenId: string, skip: string[] = []) {
   }
   if (!k.phone) return { status: "team", error: "no vendor phone" };
   const [{ data: site }, { data: a }] = await Promise.all([
-    db.from("sites").select("name").eq("id", k.site_id).maybeSingle(),
+    db.from("sites").select("name,area").eq("id", k.site_id).maybeSingle(),
     db.from("vendor_auth").select("invite_code").eq("kitchen_id", k.id).maybeSingle()]);
-  const code = a?.invite_code, siteName = site?.name || "a ChopPool building";
+  const code = a?.invite_code, siteName = label(site) || "a ChopPool building";
   if (!code) return { status: "team", error: "no setup code" };
   const r = k.parent_id
     ? await deliver("vendor_invite", k.phone, [env("WA_TEMPLATE_BRANCH", "branch_check"), [k.public_name, siteName], code],
@@ -359,7 +361,7 @@ async function confirmBatch(to: string, k: any, d: string) {
 async function packed(to: string, ks: any[], poolId: string) {
   const { data: p } = await db.from("pools").select("id,status,kitchen_id,site_id").eq("id", poolId).maybeSingle();
   const k = p && ks.find((x) => x.id === p.kitchen_id); if (!p || !k) return;
-  const { data: site } = await db.from("sites").select("name").eq("id", p.site_id).single(), at = site?.name || "This building";
+  const { data: site } = await db.from("sites").select("name,area").eq("id", p.site_id).single(), at = label(site) || "This building";
   if (!["collecting", "accepted"].includes(p.status)) return void await waText(to, at + " is already marked ready ✓");
   for (const s of p.status === "collecting" ? ["accepted", "ready"] : ["ready"]) {
     const r = await db.rpc("kitchen_update", { p_token: k.token, p_pool: p.id, p_status: s });
@@ -372,9 +374,9 @@ async function packed(to: string, ks: any[], poolId: string) {
 async function undo(to: string, ks: any[], poolId: string) {
   const { data: p } = await db.from("pools").select("id,kitchen_id,site_id").eq("id", poolId).maybeSingle();
   const k = p && ks.find((x) => x.id === p.kitchen_id); if (!p || !k) return;
-  const { data: site } = await db.from("sites").select("name").eq("id", p.site_id).single();
+  const { data: site } = await db.from("sites").select("name,area").eq("id", p.site_id).single();
   const { data: ok } = await db.rpc("kitchen_unready", { p_token: k.token, p_pool: p.id });
-  await waText(to, ok ? (site?.name || "It") + " is back to packing. Tap Packed ✓ again when the bag is ready." : "Too late to undo: the rider may already be on the way. Call ChopPool if something's wrong.");
+  await waText(to, ok ? (label(site) || "It") + " is back to packing. Tap Packed ✓ again when the bag is ready." : "Too late to undo: the rider may already be on the way. Call ChopPool if something's wrong.");
 }
 async function outList(to: string, k: any, d: string) {
   const { pools } = await dayData(k, d), items = outItems(pools).map((x) => ({ ...x, id: "I." + enc({ k: k.id, d, i: x.dish, a: x.addon }) })).filter((x) => x.id.length <= 200);
@@ -433,8 +435,8 @@ async function fromVendor(m: any, from: string) {
     const { data: ps } = await db.from("pools").select("id,site_id").in("kitchen_id", busy.map((k) => k.id)).eq("order_date", d).in("status", ["collecting", "accepted"]);
     if (!(ps || []).length) return await waText(from, "Everything is already marked ready ✓"), true;
     if (ps!.length === 1) return await packed(from, ks, ps![0].id), true;
-    const { data: sites } = await db.from("sites").select("id,name").in("id", ps!.map((p: any) => p.site_id));
-    const nm = (p: any) => (sites || []).find((s: any) => s.id === p.site_id)?.name || "Building";
+    const { data: sites } = await db.from("sites").select("id,name,area").in("id", ps!.map((p: any) => p.site_id));
+    const nm = (p: any) => label((sites || []).find((s: any) => s.id === p.site_id)) || "Building";
     await waButtons(from, "Which building is packed?", ps!.slice(0, 3).map((p: any) => ["P." + p.id, nm(p)] as [string, string]));
     return true;
   }
