@@ -2,6 +2,13 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 31 Dec 2026 · Ordered here today, one number per vendor, payment number for the team (update 70)
+- Home: **"Ordered here today"** under Active pools lists the building's closed pools for the day (after cut-off, including pools the vendor hasn't confirmed yet): vendor, meals, top dishes ("Banku and Okro × 3"), status (Orders closed / Packing / Ready for pickup / On the way / Delivered) and delivery each. Tapping opens the vendor to order for the next day. Nothing personal (no names, phones or codes); test pools hidden from customers. Hidden when nothing closed.
+- Empty state after cut-off: "No pools for tomorrow yet. Start one… N pools closed here today." (was "No active pools … yet today").
+- One number per vendor: her main number (alerts, sign-in) always follows her WhatsApp number. A number another vendor already has is refused with a clear message (the team sees which vendor) instead of silently keeping the old number, which sent alerts to both. The update matches existing vendors and lists any it couldn't (number used by another vendor) in its result.
+- Team vendor card: "MoMo payout number" and network can be edited (not on the vendor's own page).
+- Database: site_day_pools(site, date); kitchens_phone_sync refuses clashes; one-time number clean-up. Tests: tests/db/t70.sql, tests/e2e/d70.js, tests/e2e/p70.js.
+
 ## 31 Dec 2026 · Clearer vendor dish counts, agreement and tour on new phones
 - WhatsApp: dish counts read "Banku and Okro × 3" (was "3 Banku and Okro"), in the orders-closed message, the new-pool alerts and the full list. Totals read "Jollof × 4 (GHS 40 each) = GHS 160"; extras "(+ Egg × 3)". Functions: sms, notify. Test: tests/e2e/walist.js.
 - sms function: every failed WhatsApp send is logged (function logs and msg_log kind `wa_failed`, with Meta's error code), and each vendor tap or reply is logged with the vendor's name, so a missing reply can be traced.

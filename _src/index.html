@@ -988,6 +988,8 @@ body:not(.on-home) #bell, body:not(.on-home) #theme { display: none; }
 .prow .l2 { font-size: 12.5px; font-weight: 600; color: var(--ink); line-height: 1.35; }
 .prow .l2 b { color: var(--ok); font-weight: 800; white-space: nowrap; }   /* green = pool progress / saving; orange = prices and actions */
 .prow .l2.warn { color: var(--muted); }   /* quiet grey; the small amber icon carries the nudge */
+.dayrow { cursor: pointer; } .dayrow .chev { color: var(--muted); display: grid; place-items: center; } .dayrow .chev svg { width: 18px; height: 18px; transform: rotate(-90deg); }
+.dayrow .dl { font-size: 12.5px; color: var(--muted); line-height: 1.35; }
 .prow .l2 .hic { display: inline-flex; vertical-align: -2px; margin-right: 5px; color: var(--hint); } .prow .l2 .hic svg { width: 14px; height: 14px; }
 .prow .l2.okl { color: var(--ok); }
 #capDay:disabled { opacity: .45; }
@@ -1507,6 +1509,7 @@ function makeDemoApi() {
     vauth[k.id] = { code: "demo" + uid(), used: false }; return k; };
   vwait.push({ kitchen_id: "v2", user_id: "demo-other", site_id: "s1", created_at: new Date(Date.now() - 26 * 36e5).toISOString(), reminded_at: new Date(Date.now() - 3 * 36e5).toISOString() });
   const phoneNorm = p => { const d = String(p || "").replace(/\D/g, ""); return /^0\d{9}$/.test(d) ? "233" + d.slice(1) : /^233\d{9}$/.test(d) ? d : /^[1-9]\d{8}$/.test(d) ? "233" + d : null; };
+  kitchens.forEach(k => { if (!k.parent_id && !k.phone && k.whatsapp) k.phone = phoneNorm(k.whatsapp); });   // main number = WhatsApp (as in the database)
   const pastCutoff = d => new Date() >= at(d, settings.cutoff);
   const dueOf = orderTotal;
   // Cashback per code: delivery paid once; the final share counts every meal under the code (added plates too)
@@ -1674,6 +1677,12 @@ function makeDemoApi() {
       const scores = { k1: { orders: 140, on_time: 98, reliable: 100, come_back: 64, rating: 4.7, ratings: 38 }, k2: { orders: 36, on_time: 91, reliable: 95, come_back: 41, rating: 4.4, ratings: 9 } };
       kitchens.forEach(k => { const rs = reviews.filter(r => r.kitchen_id === k.id && !r.hidden); if (rs.length) { scores[k.id] = scores[k.id] || { orders: 0 }; scores[k.id].rating = Math.round(rs.reduce((t, r) => t + r.rating, 0) / rs.length * 10) / 10; scores[k.id].ratings = rs.length; } });
       return { pop, siteCounts, scores, payMethods: payMethods.filter(p => p.active), settings, sites: sites.filter(x => x.status === "active" && x.active), menus: kitchens.filter(k => k.active).map(k => ({ id: k.id, public_name: k.public_name, tagline: k.tagline, capacity: k.capacity, site_id: k.site_id, added_by_customer: k.added_by_customer, lat: k.lat ?? null, lng: k.lng ?? null, pool_size: kSize(k), pool_size_own: k.pool_size || null, no_daily_limit: !!k.no_daily_limit, is_test: !!k.is_test })), items: items.filter(i => i.active !== false).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0) || a.price - b.price), discounts: discounts.map(d => ({ ...d })) }; },
+    // Ordered here today: a building's closed pools for the day (same as site_day_pools)
+    async siteDay(site, date) { return pools.filter(p => p.site_id === site && p.order_date === date && p.live_at && (["accepted", "ready", "picked_up", "arriving", "delivered"].includes(p.status) || (p.status === "collecting" && pastCutoff(date))))
+      .map(p => { const os = orders.filter(o => o.pool_id === p.id && !["cancelled", "quote_requested", "quoted"].includes(o.status)), by = {}; os.forEach(o => { by[o.item_name] = (by[o.item_name] || 0) + o.qty; });
+        return { id: p.id, kitchen_id: p.kitchen_id, seq: p.seq, status: p.status, trip_price: p.trip_price ?? null, free: !!p.free, meals: os.reduce((t, o) => t + o.qty, 0), started_at: p.created_at,
+          dishes: Object.entries(by).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).slice(0, 3).map(([name, qty]) => ({ name, qty })) }; })
+      .filter(p => p.meals > 0).sort((x, y) => (x.started_at < y.started_at ? -1 : 1)); },
     async board(date) {
       housekeeping();
       const load = {}; orders.filter(o => o.order_date === date && o.status !== "cancelled").forEach(o => { load[o.kitchen_id] = (load[o.kitchen_id] || 0) + o.qty; });
@@ -2270,7 +2279,13 @@ function makeDemoApi() {
     async updateOrder(id, patch) { const o = orders.find(x => x.id === id), was = o.status; Object.assign(o, patch);
       if (was === "pending" && o.status === "paid") orders.filter(c => c.basket && c.status === "pending" && (c.parent_id === o.id || (o.parent_id && c.parent_id === o.parent_id && c.created_at === o.created_at && c.id !== o.id))).forEach(c => { c.status = "paid"; }); },
     async updatePool(id, patch) { const p = pools.find(x => x.id === id); Object.assign(p, patch); if (patch.status && stamp[patch.status]) p[stamp[patch.status]] = nowIso(); },
-    async updateKitchen(id, patch) { Object.assign(kitchens.find(k => k.id === id), patch); },
+    async updateKitchen(id, patch) { const k = kitchens.find(x => x.id === id);
+      // update 70: her main number follows her WhatsApp; a number another vendor has is refused (same as the database)
+      if ("whatsapp" in patch && patch.whatsapp !== k.whatsapp && !k.parent_id) { const v = phoneNorm(patch.whatsapp);
+        const other = v && kitchens.find(x => x.id !== id && !x.archived && x.phone === v);
+        if (other) throw new Error("That WhatsApp number is already " + other.public_name + " (another vendor). Use a different number, or make one a branch of the other.");
+        if (v) patch = { ...patch, phone: v }; }
+      Object.assign(k, patch); },
     async confirmPassword(pw) { if (pw === "wrong" || pw.length < 6) throw new Error("That password isn't right."); return true; },
     async creditWallet(user_id, amount, reason) { ledger.push({ user_id, amount: Number(amount), reason, created_at: nowIso(), created_by: "coordinator" }); },
     async myRole() { return "super"; },
@@ -2401,6 +2416,8 @@ function makeSupabaseApi() {
       const discounts = await soft(sb.from("kitchen_discounts").select("kitchen_id,site_id,pct"));
       return { settings, sites, menus, items, payMethods: payMethods || [], pop, scores, siteCounts, discounts: discounts || [] };
     },
+    async siteDay(site, date) { const r = await sb.rpc("site_day_pools", { p_site: site, p_date: date });   // update 70; older databases: nothing to show
+      if (r.error) { if (/site_day_pools|function|schema cache/i.test(r.error.message)) return []; throw new Error(r.error.message); } return r.data || []; },
     async board(date) {
       // One call for the whole board (update 14); falls back to separate reads before the database update
       if (S.boardRpc !== false) { const r = await sb.rpc("board_data", { p_date: date }); if (!r.error) { S.boardRpc = true; return r.data; } if (/board_data|function|schema cache/i.test(r.error.message)) S.boardRpc = false; else throw new Error(r.error.message); }
@@ -3367,6 +3384,7 @@ async function viewOrder() {
     <section id="tabHome" class="stack">
       <section class="hero" id="hero"></section>
       <div class="hsec" id="secPools"><div class="sechead"><h2 id="poolsTitle">Active pools</h2><span class="sr">${locChip()}</span></div><section id="pools" class="stack" style="gap:10px"></section></div>
+      <div class="hsec hidden" id="secDay"><div class="sechead"><h2>Ordered here today</h2></div><section id="dayPools" class="stack" style="gap:10px"></section></div>
       <div id="yearCard"></div>
       <div class="hsec" id="secNear"><div class="sechead"><h2>Vendors near you</h2><span class="sr">${locChip()}<button class="linkbtn" data-seeall>See all</button></span></div><div class="vgrid" id="nearGrid"></div></div>
     </section>
@@ -3400,6 +3418,7 @@ async function viewOrder() {
   $("#addVendor").addEventListener("click", openAddVendor);
   const mineClick = e => { const ap = e.target.closest("[data-addplate]"); if (ap) { const o = (S.mine || []).find(x => x.id === ap.dataset.addplate); if (o) addToOrder(o); return true; }
     const sh = e.target.closest("[data-share]"); if (sh) { const [a, c] = sh.dataset.share.split(","); sharePool(a, c); return true; } return false; };
+  $("#tabHome").addEventListener("keydown", e => { const r = e.target.closest && e.target.closest(".dayrow[data-vendor]"); if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openVendor(r.dataset.vendor); } });
   $("#tabHome").addEventListener("click", e => { if (mineClick(e)) return; if (e.target.closest("[data-findb]")) { openSitePicker(); $("#fbQ")?.focus(); return; } const ws = e.target.closest("[data-site]"); if (ws) return setSite(ws.dataset.site);
     if (e.target.closest(".locchip")) return openSitePicker();
     if (e.target.closest("[data-seeall]")) { S.vf = "near"; S.vq = ""; return setTab("kitchens"); }
@@ -4287,11 +4306,40 @@ function renderPools() {
   head?.classList.remove("hidden"); near?.classList.remove("hidden");
   const list = menusHere().filter(activeHere).sort((a, b) => (myOrderIn(b) ? 1 : 0) - (myOrderIn(a) ? 1 : 0));
   const site = siteOf(S.siteId);
-  $("#pools").innerHTML = list.map(poolRow).join("") || `<div class="emptyrow"><span class="eic">${ICON.store.replace(/width="\d+" height="\d+"/, 'width="22" height="22"')}</span><div><strong>No active pools at ${esc(site.name || "your building")} yet today.</strong><p>Start one and others in your building can join it.</p></div></div>`;
+  // Ordering for another day (after cut-off): say which day, and how busy the building was today
+  const closedN = dayPoolsHere().length, when = S.date === today() ? "today" : dayLabel(S.date);
+  $("#pools").innerHTML = list.map(poolRow).join("") || `<div class="emptyrow"><span class="eic">${ICON.store.replace(/width="\d+" height="\d+"/, 'width="22" height="22"')}</span><div><strong>${S.date === today() ? `No active pools at ${esc(site.name || "your building")} yet today.` : `No pools for ${esc(when)} yet.`}</strong><p>Start one and others in your building can join it.${S.date !== today() && closedN ? ` <span class="num">${closedN}</span> pool${closedN === 1 ? "" : "s"} closed here today.` : ""}</p></div></div>`;
+  drawDayPools(); loadDayPools();
   const nr = nearRows().rows.slice(0, 6);
   $("#nearGrid").classList.toggle("vlist", nr.length > 0 && nr.length < 3); $("#nearGrid").classList.toggle("vgrid", nr.length >= 3);
   $("#nearGrid").innerHTML = (nr.length < 3 ? nr.map(r => vendorRow(r.k)) : nr.map((r, n) => vendorTile(r.k, n === 0))).join("") || `<p class="small muted">No vendors deliver here yet. Add one you know from the Vendors tab.</p>`;
   if (S.vp) drawVendorLive();
+}
+
+/* ---------- Ordered here today: the building's closed pools for the day (vendor, meals, top dishes, status; nothing personal) ---------- */
+const DAY_STATUS = { collecting: ["Orders closed", "clock"], accepted: ["Packing", "clock"], ready: ["Ready for pickup", "clock"], picked_up: ["On the way", "clock"], arriving: ["On the way", "clock"], delivered: ["Delivered", "check"] };
+const dayPoolsHere = () => { const d = S.dayPools; return d && d.key === S.siteId + "|" + today() ? d.rows.filter(p => menuOf(p.kitchen_id)) : []; };
+async function loadDayPools(force) {
+  if (!S.siteId || S.noSite || !api.siteDay) return;
+  const key = S.siteId + "|" + today(), d = S.dayPools;
+  if (!force && d && d.key === key && Date.now() - d.at < 60e3) return;   // at most once a minute
+  if (S.dayLoading === key) return; S.dayLoading = key;
+  try { const rows = await api.siteDay(S.siteId, today()); S.dayPools = { key, rows: Array.isArray(rows) ? rows : [], at: Date.now() }; }
+  catch (e) { S.dayPools = { key, rows: (d && d.key === key ? d.rows : []), at: Date.now() }; }
+  finally { S.dayLoading = null; }
+  if (S.tab === "home") { drawDayPools(); if (!$("#pools .prow") && dayPoolsHere().length) renderPools(); }
+}
+function drawDayPools() {
+  const sec = $("#secDay"); if (!sec) return;
+  const rows = dayPoolsHere(); sec.classList.toggle("hidden", !rows.length); if (!rows.length) { $("#dayPools").innerHTML = ""; return; }
+  $("#dayPools").innerHTML = rows.map(p => { const k = menuOf(p.kitchen_id), i = menuIndex(k.id), [st, ic] = DAY_STATUS[p.status] || ["Closed", "clock"];
+    const each = p.free ? 0 : feeFor(p.meals, S.settings, p.trip_price != null ? Number(p.trip_price) : poolTrip({ ...p }));
+    const dishes = (p.dishes || []).map(x => x.name + " × " + x.qty).join(", ");
+    return `<article class="prow dayrow" data-vendor="${esc(k.id)}" role="button" tabindex="0" aria-label="${esc(k.public_name)}: ${p.meals} meals, ${esc(st)}. Order for ${esc(dayLabel(S.date))}">
+      <span class="ptile" style="background:${tint(i)}">${plate(topDish(k.id), k.id)}</span>
+      <span class="ptx"><strong>${esc(k.public_name)}${testTag(k)}</strong><span class="l1"><span class="num">${p.meals} meal${p.meals === 1 ? "" : "s"}</span></span>${dishes ? `<span class="dl">${esc(dishes)}</span>` : ""}
+        <span class="l2 warn"><span class="hic" aria-hidden="true">${ic === "check" ? ICON.check : ICON.clock}</span>${esc(st)} · <b>${p.free ? "Free delivery" : money(each)}</b>${p.free ? "" : " delivery each"}</span></span>
+      <span class="acts"><span class="chev" aria-hidden="true">${ICON.chev}</span></span></article>`; }).join("");
 }
 
 /* ---------- Vendors tab: grid or list, typo-tolerant search, filters ---------- */
@@ -7011,6 +7059,8 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
           <label class="choice" style="padding:8px 10px"><input type="checkbox" data-f="no_daily_limit"${k.no_daily_limit ? " checked" : ""}><span>No daily limit</span></label>` : ""}
           <label class="choice" style="padding:8px 10px"><input type="checkbox" data-f="active"${k.active ? " checked" : ""}><span>Active</span></label>
           ${"is_test" in k ? `<label class="choice" style="padding:8px 10px"><input type="checkbox" data-f="is_test"${k.is_test ? " checked" : ""}><span>Test vendor (team only)</span></label>` : ""}</div>
+        <div class="grid2"><div><label>MoMo payout number</label><input data-f="payout_momo" inputmode="tel" value="${esc(fmtPhone(k.payout_momo || ""))}" placeholder="024 123 4567"></div>
+          <div><label>Network</label><select data-f="payout_network"><option value="">Choose</option>${NETWORKS_MOMO.map(n => `<option${k.payout_network === n ? " selected" : ""}>${n}</option>`).join("")}</select></div></div>
         <div class="group"><p class="group-title">Days they cook (pools open without the vendor confirming)</p>${autoPicker(k.auto_days)}
           <p class="small muted" style="margin-top:4px">${(k.auto_days || []).length ? "On: " + daysText(k.auto_days) + ". Untick every day to switch it off for a vendor who lets pools down." : "Off: the vendor confirms each day."}${(k.paused_dates || []).filter(x => x >= today()).length ? " Paused: " + k.paused_dates.filter(x => x >= today()).map(fmtDate).join(", ") + "." : ""}</p></div>
         ${feeBox(k, isSuper)}
@@ -7487,6 +7537,11 @@ async function adminClick(e) {
     if (act === "kitchen-save") {
       const w = (fval(kc, "whatsapp") || "").replace(/\D/g, "");
       if (w && !/^0\d{9}$/.test(w)) return toast("Enter a 10-digit WhatsApp number starting with 0.");
+      // Payment number: only the team changes it (not on the vendor's own page, so nobody with her link can redirect her money)
+      const mo = (fval(kc, "payout_momo") || "").replace(/\D/g, ""), net = fval(kc, "payout_network") || "";
+      if (mo && !/^0\d{9}$/.test(mo)) return toast("Enter a 10-digit mobile money number starting with 0.");
+      if (mo && !net) return toast("Choose the mobile money network.");
+      const payPatch = (mo || null) !== (k.payout_momo || null) || (net || null) !== (k.payout_network || null) ? { payout_momo: mo || null, payout_network: net || null } : {};
       if ((fval(kc, "name") || "").length < 2 || (fval(kc, "public_name") || "").length < 2) return toast("Add both the real name and the menu name.");
       const psz = fval(kc, "pool_size"), ceil = Number(S.settings.pool_ceiling || 15);
       if (psz && !(Number.isInteger(+psz) && +psz >= 5 && +psz <= ceil)) return toast("Meals per pool must be from 5 to " + ceil + ", or empty for the default.");
@@ -7505,7 +7560,7 @@ async function adminClick(e) {
         else { const nk = { ...k, ...feePatch };
           if (k.active && (vFeeRate(nk, S.settings) > Number(k.fee_ack || 0) || vFeeFree(nk, S.settings) < Number(k.fee_free_ack ?? 5))) feeMsg = "Saved. " + (k.public_name || k.name) + " will be asked to accept the new fee before their next pool opens."; }
       }
-      return run(() => api.updateKitchen(k.id, { ...poolPatch, ...feePatch, name: fval(kc, "name"), public_name: fval(kc, "public_name"), tagline: fval(kc, "tagline") || null, address: fval(kc, "address") || null,
+      return run(() => api.updateKitchen(k.id, { ...poolPatch, ...feePatch, ...payPatch, name: fval(kc, "name"), public_name: fval(kc, "public_name"), tagline: fval(kc, "tagline") || null, address: fval(kc, "address") || null,
         whatsapp: w || null, delivery_mode: fval(kc, "delivery_mode"), capacity: Number(fval(kc, "capacity")) || k.capacity, active: fval(kc, "active"), free_m: Number(fval(kc, "free_m")) > 0 ? Math.min(Math.round(Number(fval(kc, "free_m"))), Number(S.settings.free_max_m || 1500)) : null,
         ...(kc.querySelector("[data-autopick]") ? { auto_days: pickedDays(kc.querySelector("[data-autopick]")) } : {}),
         ...(fval(kc, "is_test") !== undefined && fval(kc, "is_test") !== !!k.is_test ? { is_test: fval(kc, "is_test") } : {}) }).then(async () => Object.assign(S, await api.load())), feeMsg);
