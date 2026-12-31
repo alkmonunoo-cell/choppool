@@ -397,6 +397,7 @@ table.pnl th, table.pnl td { padding: 8px 10px; text-align: right; border-bottom
 table.pnl th:first-child, table.pnl td:first-child { text-align: left; }
 table.pnl .ph td { font-weight: 800; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); padding-top: 16px; border-bottom: 0; }
 table.pnl .pt td { font-weight: 700; border-top: 1.5px solid var(--line); }
+table.pnl .psub td { color: var(--muted); font-size: 13px; padding-top: 5px; padding-bottom: 5px; border-bottom: 0; } table.pnl .psub td:first-child { padding-left: 24px; }
 table.pnl .pg td { font-weight: 800; font-size: 16px; background: var(--surface-2); border-top: 2px solid var(--ink); }
 table.pnl .neg, .dtile .neg { color: var(--danger); }
 .ghost.danger { color: var(--danger); border-color: var(--danger); }
@@ -7844,9 +7845,14 @@ const chargedTo = (c, ym) => { const n = Number(c.months), base = c.treatment ==
 function pnlCompute(R, costs, from, to) {
   const r2 = x => Math.round(x * 100) / 100, t = moneyRows(R).tot, m0 = ymOf(from), m1 = ymOf(to), months = [];
   for (let m = m0; ymIdx(m) <= ymIdx(m1); m = ymAdd(m, 1)) months.push(m);
-  const rev = { service: r2(t.service || 0), vfee: r2(t.vendor_fee || 0), delivery: r2(t.delivery_in || 0) }; rev.total = r2(rev.service + rev.vfee + rev.delivery);
-  const dir = { trips: r2((t.trips_riders || 0) + (t.trips_apps || 0)), cashback: r2(t.cashback || 0), credits: r2(t.credits || 0), recovered: r2(t.recovered || 0), psfees: r2(t.paystack_fees || 0) };
-  dir.total = r2(dir.trips + dir.cashback + dir.credits - dir.recovered + dir.psfees);
+  // Revenue is net of what goes back to customers (IFRS 15): delivery after cashback, and credits to customers net of what vendors paid back.
+  // ChopPool is agent for the food, so food itself is never revenue; only the commission is.
+  const rev = { service: r2(t.service || 0), vfee: r2(t.vendor_fee || 0), charged: r2(t.delivery_in || 0), cashback: r2(t.cashback || 0),
+    credits: r2(t.credits || 0), recovered: r2(t.recovered || 0) };
+  rev.delivery = r2(rev.charged - rev.cashback); rev.creditsNet = r2(rev.credits - rev.recovered);
+  rev.total = r2(rev.service + rev.vfee + rev.delivery - rev.creditsNet);
+  const dir = { trips: r2((t.trips_riders || 0) + (t.trips_apps || 0)), psfees: r2(t.paystack_fees || 0) };
+  dir.total = r2(dir.trips + dir.psfees);
   const opex = {}; let dep = 0;
   costs.forEach(c => {
     if (c.treatment === "expense") { if (c.cost_date >= from && c.cost_date <= to) opex[c.category] = (opex[c.category] || 0) + Number(c.amount); return; }
@@ -7871,8 +7877,10 @@ function pnlPeriod(per, a, b) {
 }
 const fmtMonth = ym => new Date(ym + "-01T00:00:00Z").toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
 function pnlLines(P) {
-  const L = [["h", "Revenue"], ["l", "Service fees", P.rev.service], ["l", "ChopPool vendor fee (commission)", P.rev.vfee], ["l", "Delivery charged", P.rev.delivery], ["t", "Total revenue", P.rev.total],
-    ["h", "Direct costs"], ["l", "Trips (riders, Bolt/Yango)", -P.dir.trips], ["l", "Delivery cashback", -P.dir.cashback], ["l", "Credits given", -P.dir.credits], ["l", "Recovered from vendors", P.dir.recovered], ["l", "Paystack fees", -P.dir.psfees], ["t", "Total direct costs", -P.dir.total],
+  const L = [["h", "Revenue"], ["l", "Service fees", P.rev.service], ["l", "ChopPool vendor fee (commission)", P.rev.vfee],
+    ["s", "Delivery charged", P.rev.charged], ["s", "Less: delivery cashback", -P.rev.cashback], ["l", "Delivery (after cashback)", P.rev.delivery],
+    ["s", "Credits to customers", -P.rev.credits], ["s", "Recovered from vendors", P.rev.recovered], ["l", "Customer credits, net", -P.rev.creditsNet], ["t", "Total revenue", P.rev.total],
+    ["h", "Direct costs"], ["l", "Trips (riders, Bolt/Yango)", -P.dir.trips], ["l", "Paystack fees", -P.dir.psfees], ["t", "Total direct costs", -P.dir.total],
     ["g", "Gross profit", P.gross], ["h", "Operating expenses"]];
   P.opexRows.forEach(x => L.push(["l", x.cat, -x.amt])); if (!P.opexRows.length) L.push(["e", "No costs in this period"]);
   L.push(["t", "Total operating expenses", -P.opexTotal], ["l", "Depreciation", -P.dep], ["g", "Net profit", P.net]); return L;
@@ -7883,7 +7891,7 @@ function renderPnl(body) {
       <div class="row" style="gap:8px;flex-wrap:wrap"><select id="pPer" aria-label="Period" style="width:auto">${[["month", "This month"], ["lastmonth", "Last month"], ["quarter", "This quarter"], ["lastquarter", "Last quarter"], ["year", "This year"], ["custom", "Pick months"]].map(([k, l]) => `<option value="${k}"${k === per ? " selected" : ""}>${l}</option>`).join("")}</select>
       ${per === "custom" ? `<input type="month" id="pA" value="${esc(S.pnlA || ym)}" max="${ym}" style="width:auto" aria-label="From month"><input type="month" id="pB" value="${esc(S.pnlB || ym)}" max="${ym}" style="width:auto" aria-label="To month">` : ""}
       <button class="btn" id="pAdd">Add cost</button><button class="ghost" id="pCsv">Download CSV</button></div></div>
-    <p class="small muted" style="margin:0">${esc(P0.label)}, compared with ${esc(P0.plabel)}. Revenue and direct costs come from the daily money report. Costs are by month: spread costs and asset depreciation (straight-line) are charged a share each month from the month bought. Management view, not statutory accounts.</p>
+    <p class="small muted" style="margin:0">${esc(P0.label)}, compared with ${esc(P0.plabel)}. Revenue and direct costs come from the daily money report. Revenue is after delivery cashback and customer credits (money that goes back to customers). Food belongs to the vendor (ChopPool is the agent), so only the commission counts. Costs are by month: spread costs and asset depreciation (straight-line) are charged a share each month from the month bought. Management view, not statutory accounts.</p>
     <div id="pBody"><div class="skeleton" style="height:220px"></div></div></section>`;
   $("#pPer").addEventListener("change", e => { S.pnlPer = e.target.value; renderAdmin(true); });
   ["#pA", "#pB"].forEach(id => $(id)?.addEventListener("change", () => { S.pnlA = $("#pA").value; S.pnlB = $("#pB").value; renderAdmin(true); }));
@@ -7896,7 +7904,7 @@ function renderPnl(body) {
     el.innerHTML = `<div class="dash-grid" style="margin-bottom:12px">${[["Revenue", P.rev.total], ["Gross profit", P.gross], ["Operating expenses", P.opexTotal + P.dep], ["Net profit", P.net]].map(([l, v]) => `<div class="dtile"><b class="num${v < 0 ? " neg" : ""}">${money(v)}</b><span>${l}</span></div>`).join("")}</div>
       <div class="table-wrap"><table class="pnl"><tr><th></th><th>${esc(P0.label)}</th><th>${esc(P0.plabel)}</th></tr>
       ${L.map(([k, l, v]) => k === "h" ? `<tr class="ph"><td colspan="3">${esc(l)}</td></tr>` : k === "e" ? `<tr><td class="muted small" colspan="3">${esc(l)}</td></tr>`
-        : `<tr class="${k === "t" ? "pt" : k === "g" ? "pg" : ""}"><td>${esc(l)}${k === "g" ? pct(v, P.rev.total) : ""}</td><td>${amt(v)}</td><td class="muted">${amt(qv(l))}</td></tr>`).join("")}</table></div>
+        : `<tr class="${k === "t" ? "pt" : k === "g" ? "pg" : k === "s" ? "psub" : ""}"><td>${esc(l)}${k === "g" ? pct(v, P.rev.total) : ""}</td><td>${amt(v)}</td><td class="muted">${amt(qv(l))}</td></tr>`).join("")}</table></div>
       <div class="grid2" style="margin-top:14px;align-items:start">
         <section class="card stack" style="gap:8px"><h3>Assets (depreciated)</h3>${P.assets.length ? `<div class="table-wrap"><table><tr><th>Asset</th><th>Bought</th><th>Cost</th><th>Per month</th><th>To date</th><th>Book value</th></tr>${P.assets.map(c => `<tr><td>${esc(c.description || c.category)}</td><td>${esc(fmtDate(c.cost_date))}</td><td class="num">${money(c.amount)}</td><td class="num">${money(c.monthly)}</td><td class="num">${money(c.acc)}</td><td class="num"><b>${money(c.nbv)}</b></td></tr>`).join("")}</table></div>` : `<p class="small muted">No assets yet. Add a cost as an asset for equipment like a laptop, phone or delivery bags.</p>`}</section>
         <section class="card stack" style="gap:8px"><h3>Prepaid (still to charge)</h3>${P.prepaid.length ? `<div class="table-wrap"><table><tr><th>Item</th><th>Paid</th><th>Charged</th><th>Left</th></tr>${P.prepaid.map(c => `<tr><td>${esc(c.description || c.category)}<span class="small muted"> · ${c.months} mo</span></td><td class="num">${money(c.amount)}</td><td class="num">${money(c.used)}</td><td class="num"><b>${money(c.left)}</b></td></tr>`).join("")}</table></div>` : `<p class="small muted">Nothing prepaid. Spread a cost over months for things paid upfront, like a yearly domain or subscription.</p>`}

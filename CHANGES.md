@@ -2,6 +2,10 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 31 Dec 2026 · Income statement: revenue after cashback and customer credits
+- Revenue now shows delivery **after** cashback (Delivery charged, less delivery cashback) and customer credits net of what vendors paid back, both as reductions of revenue (IFRS 15: money returned to customers is not a cost). Direct costs are now trips and Paystack fees only. Profit is unchanged; margins are now on the real revenue (Dec 2026: revenue GHS 86, gross margin 33%, instead of GHS 223 and 13%).
+- A note under the title explains the basis (agent for food; only the commission counts). Test: tests/e2e/i71.js (checks the old and new statements give the same profit).
+
 ## 31 Dec 2026 · Extra plates counted as received (update 71)
 - Fixed: a second meal added to the same pack (an extra plate on the same code) was only marked collected when the customer tapped Got my food, or when it confirmed itself, never received. So the team card said "All 3 meals received" for a 4-meal pool, and what's owed to the vendor left that plate out. Now one Got my food receives every meal in the pack, and the automatic confirm does the same.
 - One-time fix: past extra plates are marked received where their main order was; the update's result line says how many. Cashback is unchanged (it was already worked out on the whole order).
