@@ -5,6 +5,7 @@ Each release can be undone with `git revert <commit>` (app) plus the database no
 ## 31 Dec 2026 · Quieter pool card hints
 - The yellow hint lines on pool cards are now grey with a small amber icon (an "invite" icon for a pool with only you, a clock for fully booked or waiting for the vendor). Prices stay green and no longer split across lines.
 - New wording when you're the only one in your pool: "Invite others · delivery drops to GHS X a meal" (was "…share it so delivery drops to…"). Today's strip says "You're the only one so far · invite others".
+- In a pool you've joined, **Invite** (with the share icon) is now the main button, and adding another meal is a small round + beside it. The line reads "Invite others · delivery drops to GHS X a meal" (was "Add and delivery drops to…"). Pools you haven't joined keep Join / Start pool; full pools show no Invite.
 - No database or function change. Test: tests/e2e/h70.js (light and dark).
 
 ## 30 Dec 2026 · Menu sections, test vendor tag (update 69)
