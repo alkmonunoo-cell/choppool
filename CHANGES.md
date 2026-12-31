@@ -2,6 +2,13 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 31 Dec 2026 · Extra plates counted as received (update 71)
+- Fixed: a second meal added to the same pack (an extra plate on the same code) was only marked collected when the customer tapped Got my food, or when it confirmed itself, never received. So the team card said "All 3 meals received" for a 4-meal pool, and what's owed to the vendor left that plate out. Now one Got my food receives every meal in the pack, and the automatic confirm does the same.
+- One-time fix: past extra plates are marked received where their main order was; the update's result line says how many. Cashback is unchanged (it was already worked out on the whole order).
+- Team pool card counts every meal ("All 4 meals received").
+- choppool-update.sql's result line also lists any vendors whose WhatsApp number is used by another vendor.
+- Database: confirm_received, housekeeping. Tests: tests/db/t71.sql, tests/e2e/x71.js.
+
 ## 31 Dec 2026 · One WhatsApp message for a single building
 - sms function: a vendor with one building gets one message for "See my orders" (title, packs, cooking totals, money and the next button), instead of the building message plus a summary. Two or more buildings: one per building, then the summary, as before. After Confirm batch with one building, the reply carries the Packed ✓ button. Test: tests/e2e/walist.js.
 - choppool-update.sql (version 70): the vendor-number clean-up no longer uses a scratch table, so Supabase stops warning about Row Level Security when it runs.

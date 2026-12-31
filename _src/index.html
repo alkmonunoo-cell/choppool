@@ -1582,7 +1582,7 @@ function makeDemoApi() {
     // "Got my food" confirms itself a while after handover; then cashback is posted once
     const rcv = Number(settings.auto_receive_min || 120) * 6e4;
     const recv = (o, by) => { o.received_at = o.received_at || nowIso(); o.status = "collected"; o.collected_at = o.collected_at || nowIso(); o.collected_by = o.collected_by || by;
-      orders.filter(c => c.parent_id === o.id && c.status === "paid").forEach(c => { c.status = "collected"; c.collected_at = c.collected_at || nowIso(); c.collected_by = c.collected_by || "with main order"; }); };
+      orders.filter(c => c.parent_id === o.id && ["paid", "collected"].includes(c.status)).forEach(c => { c.status = "collected"; c.collected_at = c.collected_at || nowIso(); c.collected_by = c.collected_by || "with main order"; c.received_at = c.received_at || o.received_at || nowIso(); }); };
     S.demoRecv = recv;
     orders.filter(o => !o.parent_id && ["paid", "collected"].includes(o.status) && !o.received_at && !o.problem).forEach(o => {
       const p = pools.find(x => x.id === o.pool_id);
@@ -6806,7 +6806,7 @@ async function renderAdmin(cached, quiet) {   // quiet = background/refresh-butt
         return `<article class="card" data-pool="${esc(p.id)}">
           <div class="poolhead"><div class="ph-t"><h3>${esc(sName(p.site_id))} · Pool ${p.seq}</h3><span class="chip num">${p.meals}/${poolSize(A.kitchens.find(k => k.id === p.kitchen_id) || {})} meals</span></div>
             <p class="small muted">${esc(k.public_name)}${k.added_by_customer ? " (added by a customer)" : k.name !== k.public_name ? " · " + esc(k.name) : ""}${p.runner ? " · own runner" : ""} · ${money(feeFor(p.meals, s, aTrip(p)))} a meal · trip est. ${money(aTrip(p))}</p></div>
-          ${stepsHtml(p.status, A.orders.filter(o => o.pool_id === p.id && !o.parent_id && ["paid", "collected"].includes(o.status)))}${handInfo(p.status, A.orders.filter(o => o.pool_id === p.id && !o.parent_id && ["paid", "collected"].includes(o.status)))}${fl.length ? `<p class="small" style="color:var(--danger)">${fl.map(esc).join(" · ")}</p>` : ""}
+          ${stepsHtml(p.status, A.orders.filter(o => o.pool_id === p.id && !o.parent_id && ["paid", "collected"].includes(o.status)))}${handInfo(p.status, A.orders.filter(o => o.pool_id === p.id && ["paid", "collected"].includes(o.status)))}${fl.length ? `<p class="small" style="color:var(--danger)">${fl.map(esc).join(" · ")}</p>` : ""}
           ${p.runner ? "" : (() => { // Who delivers: a ChopPool rider (pick one) or a ride app; and what customers pay for this trip, before you book
             const via = poolVia(p), ref = poolRef(p), mealsP = A.orders.filter(o => o.pool_id === p.id && ["paid", "collected"].includes(o.status)).reduce((t, o) => t + o.qty, 0) || p.meals;
             const per = feeFor(mealsP, s, aTrip(p)), charged = per * mealsP;
