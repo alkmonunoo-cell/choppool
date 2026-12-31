@@ -114,15 +114,15 @@ async function vendorWA(k: any, key: string, template: string, body: string[], t
 }
 // Button ids carry what was tapped (the sms function reads them): base64url JSON
 const enc = (o: unknown) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-// "Heritage Tower: 3 Waakye, 2 Jollof (+3 Fish) · Ridge Hostel: 2 Jollof", buildings in the order their first order came in
+// "Heritage Tower: Waakye × 3, Jollof × 2 (+ Fish × 3) · Ridge Hostel: Jollof × 2", buildings in the order their first order came in
 function closedLine(pools: any[], orders: any[], sites: Record<string, string>) {
   const first = (p: any) => orders.filter((o) => o.pool_id === p.id).reduce((m, o) => (o.created_at < m ? o.created_at : m), "9999");
   return [...pools].sort((a, b) => (first(a) < first(b) ? -1 : 1)).map((p) => {
     const d: Record<string, number> = {}, x: Record<string, number> = {};
     orders.filter((o) => o.pool_id === p.id).forEach((o) => { d[o.item_name] = (d[o.item_name] || 0) + o.qty;
       (o.addons || []).filter((a: any) => Number(a.price) > 0).forEach((a: any) => { x[a.name] = (x[a.name] || 0) + o.qty * Math.max(1, Number(a.qty) || 1); }); });
-    const ex = Object.entries(x).sort((a, b) => b[1] - a[1]).map(([nm, q]) => q + " " + nm);
-    return Object.keys(d).length ? (sites[p.site_id] || "Building") + ": " + Object.entries(d).sort((a, b) => b[1] - a[1]).map(([nm, q]) => q + " " + nm).join(", ") + (ex.length ? " (+" + ex.join(", +") + ")" : "") : "";
+    const ex = Object.entries(x).sort((a, b) => b[1] - a[1]).map(([nm, q]) => nm + " × " + q);
+    return Object.keys(d).length ? (sites[p.site_id] || "Building") + ": " + Object.entries(d).sort((a, b) => b[1] - a[1]).map(([nm, q]) => nm + " × " + q).join(", ") + (ex.length ? " (+ " + ex.join(", ") + ")" : "") : "";
   }).filter(Boolean).join(" · ");
 }
 const mealsTxt = (n: number) => n + " meal" + (n === 1 ? "" : "s");
@@ -429,7 +429,7 @@ async function tick() {
       const [h, m] = String(s.delivery_time).slice(0, 5).split(":").map(Number), ready = new Date(Date.UTC(2000, 0, 1, h, m - 30)).toISOString().slice(11, 16);
       if (k && n) {   // WhatsApp: the count by dish
         const by: Record<string, number> = {}; (os || []).forEach((o: any) => { by[o.item_name] = (by[o.item_name] || 0) + o.qty; });
-        const list = Object.entries(by).sort((a, b) => b[1] - a[1]), dishes = list.slice(0, 4).map(([d, q]) => q + " " + d).join(", ") + (list.length > 4 ? " and more" : "");
+        const list = Object.entries(by).sort((a, b) => b[1] - a[1]), dishes = list.slice(0, 4).map(([d, q]) => d + " × " + q).join(", ") + (list.length > 4 ? " and more" : "");
         // update 66: per building, with [See my orders] (she replies, so the full list can follow as plain messages) and [Open my page]
         const paidOs = (os || []).filter((o: any) => ["paid", "collected"].includes(o.status) && !["quote_requested", "quoted"].includes(o.status));
         const { data: sts } = await db.from("sites").select("id,name").in("id", byK[kid].map((p: any) => p.site_id)); const sNames: Record<string, string> = {}; (sts || []).forEach((x: any) => { sNames[x.id] = x.name; });

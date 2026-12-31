@@ -190,7 +190,7 @@ const orderFood = (o: Order) => (dishPrice(o) + n2(o.addons_total)) * o.qty;
 
 function packLine(code: string, g: Order[], sh: Shortage[]) {
   const parts = g.map((o) => {
-    const extras = (o.addons || []).map((a) => { const q = Math.max(1, Number(a.qty) || 1); return (q > 1 ? q + " " : "") + a.name + (n2(a.price) ? " " + amt(n2(a.price) * q) : ""); });
+    const extras = (o.addons || []).map((a) => { const q = Math.max(1, Number(a.qty) || 1); return a.name + (q > 1 ? " × " + q : "") + (n2(a.price) ? " " + amt(n2(a.price) * q) : ""); });
     const meal = [o.item_name + (dishPrice(o) ? " " + amt(dishPrice(o)) : ""), ...extras].join(" + ") + (o.special_request ? " (custom: " + o.special_request + ")" : "");
     return o.qty > 1 ? o.qty + " × (" + meal + ")" : meal;
   });
@@ -227,7 +227,7 @@ function summaryBlock(pools: Pool[], money: Money, date: string, kitchenName = "
     const k = o.item_name + "|" + dishPrice(o); dishes[k] = (dishes[k] || 0) + o.qty;
     (o.addons || []).forEach((a) => { const q = Math.max(1, Number(a.qty) || 1), k2 = a.name + "|" + n2(a.price); extras[k2] = (extras[k2] || 0) + o.qty * q; });
   });
-  const line = ([k, q]: [string, number]) => { const [nm, pr] = k.split("|"); return n2(pr) ? nm + " " + q + " × " + amt(pr) + " = " + amt(q * n2(pr)) : nm + " " + q; };
+  const line = ([k, q]: [string, number]) => { const [nm, pr] = k.split("|"); return n2(pr) ? nm + " × " + q + " (" + amt(pr) + " each) = " + amt(q * n2(pr)) : nm + " × " + q; };
   const byQty = (a: [string, number], b: [string, number]) => b[1] - a[1];
   const confirmable = live.some((p) => p.status === "collecting"), packing = live.some((p) => p.status === "accepted");
   const m = [
@@ -263,8 +263,8 @@ function closedLine(pools: Pool[]) {
   return inOrder(pools).map((p) => {
     const d: Record<string, number> = {}, x: Record<string, number> = {};
     packable(p).forEach((o) => { d[o.item_name] = (d[o.item_name] || 0) + o.qty; (o.addons || []).filter((a) => n2(a.price) > 0).forEach((a) => { x[a.name] = (x[a.name] || 0) + o.qty * Math.max(1, Number(a.qty) || 1); }); });
-    const ex = Object.entries(x).sort((a, b) => b[1] - a[1]).map(([nm, q]) => q + " " + nm);
-    return p.site + ": " + Object.entries(d).sort((a, b) => b[1] - a[1]).map(([nm, q]) => q + " " + nm).join(", ") + (ex.length ? " (+" + ex.join(", +") + ")" : "");
+    const ex = Object.entries(x).sort((a, b) => b[1] - a[1]).map(([nm, q]) => nm + " × " + q);
+    return p.site + ": " + Object.entries(d).sort((a, b) => b[1] - a[1]).map(([nm, q]) => nm + " × " + q).join(", ") + (ex.length ? " (+ " + ex.join(", ") + ")" : "");
   }).join(" · ");
 }
 

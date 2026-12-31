@@ -5541,7 +5541,10 @@ async function termsBlock(as, token) {
   const who = as ? as + ":" + String(token).slice(0, 12) : S.user ? "u:" + S.user.id : null; if (!who) return false;
   const done = local.get("cp_tt") || {}; if (S.settings.tester_terms_version && done[who] === S.settings.tester_terms_version) return false;
   let v = null; try { v = await api.testerDue(as, token); } catch (e) {}
-  if (!v) { if (S.settings.tester_terms_version) local.set("cp_tt", { ...done, [who]: S.settings.tester_terms_version }); return false; }
+  if (!v) { if (S.settings.tester_terms_version) local.set("cp_tt", { ...done, [who]: S.settings.tester_terms_version });
+    // Already agreed on another phone: she has used this page before, so a new phone skips the quick tour too (Help › See the quick tour again)
+    if (as === "vendor" || as === "rider") local.set("cp_intro_" + (as === "vendor" ? "kitchen" : "rider"), true);
+    return false; }
   $("#view").innerHTML = `<section class="recover gate" id="ttPage"><div class="card stack" style="gap:14px">
       <div class="pagebrand">${LOGO(30)}<p class="brand" style="font-size:18px">ChopPool</p></div>
       <div><h1 style="margin:0">Before you start</h1><p class="muted" style="margin:6px 0 0">ChopPool is in testing. Please read and accept this short tester agreement.</p></div>
@@ -8935,8 +8938,9 @@ async function route() {
   if (h === "privacy" || h === "terms") return viewLegal(h);
   const view = h.startsWith("kitchen-") ? "kitchen" : h.startsWith("rider-") ? "rider" : h.startsWith("host-") ? "host" : h === "admin" ? "admin" : "order";
   document.querySelectorAll("#demoBar a").forEach(a => { if (a.getAttribute("href") === "#" + h || (view === "order" && a.dataset.view === "order")) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-  if (S.appReady && ["kitchen", "rider", "host"].includes(view)) introFor(h);
+  // The agreement first; the quick tour only after it (never both on screen together)
   if ((view === "kitchen" || view === "rider") && await termsBlock(view === "kitchen" ? "vendor" : "rider", h.slice(view === "kitchen" ? 8 : 6))) return;
+  if (S.appReady && ["kitchen", "rider", "host"].includes(view)) introFor(h);
   if (view === "kitchen") { setTimeout(alertDot, 1500); return viewKitchen(h.slice(8)); }
   if (view === "rider") { setTimeout(alertDot, 1500); return viewRider(h.slice(6)); }
   if (view === "host") return viewHost(h.slice(5));

@@ -2,6 +2,10 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 31 Dec 2026 · Clearer vendor dish counts, agreement and tour on new phones
+- WhatsApp: dish counts read "Banku and Okro × 3" (was "3 Banku and Okro"), in the orders-closed message, the new-pool alerts and the full list. Totals read "Jollof × 4 (GHS 40 each) = GHS 160"; extras "(+ Egg × 3)". Functions: sms, notify. Test: tests/e2e/walist.js.
+- Vendor and rider pages: the tester agreement now shows on its own; the quick tour ("How this page works") only comes after it. On a new phone, a vendor or rider who already agreed goes straight to her page, with no agreement or tour (Help › See the quick tour again still works). Test: tests/e2e/v71.js.
+
 ## 31 Dec 2026 · Quieter pool card hints
 - The yellow hint lines on pool cards are now grey with a small amber icon (an "invite" icon for a pool with only you, a clock for fully booked or waiting for the vendor). Prices stay green and no longer split across lines.
 - New wording when you're the only one in your pool: "Invite others · delivery drops to GHS X a meal" (was "…share it so delivery drops to…"). Today's strip says "You're the only one so far · invite others".
