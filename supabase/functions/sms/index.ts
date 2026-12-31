@@ -298,6 +298,13 @@ function intent(text: string): string {
   if (/^(out|sold out|out of something|finish something|something finish)$/.test(t)) return "out";
   return "help";
 }
+// One building: the summary's title first, then the packs, then cooking totals, money and the next step
+function singleBlock(b: Block, s: Block): Block {
+  const i = s.text.indexOf("\n\n"), title = s.text.slice(0, i), rest = s.text.slice(i + 2).replace("Tap Packed ✓ on each building when its bag is ready.", "Tap Packed ✓ when the bag is ready.");
+  const body = b.text.replace(/\n\n[^\n]*: \*GHS[^\n]*\*(\n✓ Packed)?$/, (_m, pk) => pk ? "\n✓ Packed" : "");   // the building's own total is the day's food total
+  return { ...s, text: title + "\n\n" + body + "\n\n" + rest,
+    short: b.short.split("\n")[0] + "\n" + s.short.replace("Tap Packed ✓ on each building when its bag is ready.", "Tap Packed ✓ when the bag is ready."), pool: b.pool, canPack: b.canPack };
+}
 // ---------- end of vendor day messages ----------
 
 // ---------- vendor day on WhatsApp: her replies (update 66) ----------
@@ -326,11 +333,18 @@ async function dayData(k: any, d: string) {
 async function sendList(to: string, k: any, d: string, many: boolean) {
   const { pools, sh, money, ready } = await dayData(k, d);
   if (!inOrder(pools).length) return void await waText(to, "No paid orders for " + (many ? k.public_name + " " : "") + "on " + dayTitle(d) + " yet.");
-  for (const b of buildingBlocks(pools, sh, ready)) await sendBlock(to, b, b.canPack ? [["P." + b.pool, "Packed ✓"]] : []);
-  const s = summaryBlock(pools, money, d, many ? k.public_name : ""), ctx = enc({ k: k.id, d });
-  await sendBlock(to, s, [...(s.canConfirm ? [["C." + ctx, "Confirm batch"] as [string, string]] : []), ...(s.canOut ? [["O." + ctx, "Out of something?"] as [string, string]] : [])]);
+  const blocks = buildingBlocks(pools, sh, ready), s = summaryBlock(pools, money, d, many ? k.public_name : ""), ctx = enc({ k: k.id, d });
+  const confirm: [string, string][] = s.canConfirm ? [["C." + ctx, "Confirm batch"]] : [], out: [string, string][] = s.canOut ? [["O." + ctx, "Out of something?"]] : [];
+  // One building: one message (packs, cooking totals, money and the next button together). More: one per building, then the summary.
+  if (blocks.length === 1) {
+    const b = blocks[0], pack: [string, string][] = !s.canConfirm && b.canPack ? [["P." + b.pool, "Packed ✓"]] : [];
+    return void await sendBlock(to, singleBlock(b, s), [...confirm, ...pack, ...out]);
+  }
+  for (const b of blocks) await sendBlock(to, b, b.canPack ? [["P." + b.pool, "Packed ✓"]] : []);
+  await sendBlock(to, s, [...confirm, ...out]);
 }
 async function confirmBatch(to: string, k: any, d: string) {
+  const { data: all } = await db.from("pools").select("id").eq("kitchen_id", k.id).eq("order_date", d).in("status", ["collecting", "accepted"]);
   const { data: ps } = await db.from("pools").select("id,status").eq("kitchen_id", k.id).eq("order_date", d).eq("status", "collecting");
   if (!(ps || []).length) return void await waText(to, "Already confirmed ✓ Tap Packed ✓ on each building when its bag is ready.");
   for (const p of ps || []) {
@@ -338,6 +352,8 @@ async function confirmBatch(to: string, k: any, d: string) {
     if (r.error) return void await waText(to, r.error.message);
     await notify({ pool_id: p.id });
   }
+  // One building: the Packed ✓ button comes right here, so she needn't scroll back
+  if ((all || []).length === 1) return void await waButtons(to, "Batch confirmed ✓ Customers know you're packing. Tap Packed ✓ when the bag is ready.", [["P." + all![0].id, "Packed ✓"]]);
   await waText(to, "Batch confirmed ✓ Customers know you're packing. Tap Packed ✓ on each building when its bag is ready.");
 }
 async function packed(to: string, ks: any[], poolId: string) {

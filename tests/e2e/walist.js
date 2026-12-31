@@ -5,7 +5,7 @@ let ts; try { ts = require("typescript"); } catch (_) { ts = require("/opt/node2
 const src = fs.readFileSync(process.env.SMS_TS || path.join(__dirname, "../../supabase/functions/sms/index.ts"), "utf8");
 const a = src.indexOf("// ---------- vendor day on WhatsApp: the messages"), b = src.indexOf("// ---------- end of vendor day messages");
 const js = ts.transpileModule(src.slice(a, b), { compilerOptions: { target: "es2022", module: "commonjs" } }).outputText;
-const M = new Function(js + "\nreturn { buildingBlocks, summaryBlock, outItems, closedLine, chunks, enc, dec, intent, title, inOrder };")();
+const M = new Function(js + "\nreturn { buildingBlocks, summaryBlock, singleBlock, outItems, closedLine, chunks, enc, dec, intent, title, inOrder };")();
 const errors = [], ok = (c, m) => { if (!c) errors.push(m); console.log((c ? "ok   " : "FAIL ") + m); };
 const o = (code, item, price, extras = [], qty = 1, more = {}) => ({ id: "o" + code + item, code, qty, item_name: item, unit_price: price, quote_price: null,
   addons_total: extras.reduce((t, x) => t + (x.price || 0) * (x.qty || 1), 0), addons: extras, note: null, special_request: null, status: "paid", paid: true, created_at: "2026-12-16T09:0" + code.slice(-1) + ":00Z", ...more });
@@ -46,4 +46,10 @@ const id = M.enc({ k: "k1", d: "2026-12-16", i: "Kɔkɔnte", a: "Fish: big|1" })
 ok(JSON.stringify(M.dec(id)) === JSON.stringify({ k: "k1", d: "2026-12-16", i: "Kɔkɔnte", a: "Fish: big|1" }) && /^[A-Za-z0-9_-]+$/.test(id), "button ids survive any name");
 ok(M.intent("OK") === "list" && M.intent("See my orders") === "list" && M.intent("Okay!") === "list" && M.intent("confirm") === "confirm" && M.intent("Done") === "packed" && M.intent("yes") === "help" && M.intent("waakye finish") === "help", "typed replies");
 ok(M.title("Extra fish (Jollof with shito)", 24).length === 24, "titles fit WhatsApp");
+// One building: one message
+const one = pools.filter((p) => p.id === "p1" || p.status === "waiting"), B1 = M.buildingBlocks(one, sh, "12:00"), S1 = M.summaryBlock(one, { food: 135, fee: 0, short: 0, receive: 135 }, "2026-12-16");
+const O = M.singleBlock(B1[0], S1);
+ok(O.text.startsWith("*ChopPool · ") && O.text.indexOf("*Heritage Tower* · ready by") < O.text.indexOf("*Cook in total*") && O.text.indexOf("*Cook in total*") < O.text.indexOf("*Today's money*"), "one building: title, packs, totals, money in one message");
+ok(!O.text.includes("Heritage Tower: *GHS") && O.text.includes("Food: GHS 135.00"), "one building: no duplicate building total");
+ok(O.pool === "p1" && O.canPack && O.short.startsWith("*Heritage Tower*"), "one building: Packed button and short form");
 console.log("errors", errors);

@@ -2,6 +2,10 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 31 Dec 2026 · One WhatsApp message for a single building
+- sms function: a vendor with one building gets one message for "See my orders" (title, packs, cooking totals, money and the next button), instead of the building message plus a summary. Two or more buildings: one per building, then the summary, as before. After Confirm batch with one building, the reply carries the Packed ✓ button. Test: tests/e2e/walist.js.
+- choppool-update.sql (version 70): the vendor-number clean-up no longer uses a scratch table, so Supabase stops warning about Row Level Security when it runs.
+
 ## 31 Dec 2026 · Ordered here today, one number per vendor, payment number for the team (update 70)
 - Home: **"Ordered here today"** under Active pools lists the building's closed pools for the day (after cut-off, including pools the vendor hasn't confirmed yet): vendor, meals, top dishes ("Banku and Okro × 3"), status (Orders closed / Packing / Ready for pickup / On the way / Delivered) and delivery each. Tapping opens the vendor to order for the next day. Nothing personal (no names, phones or codes); test pools hidden from customers. Hidden when nothing closed.
 - Empty state after cut-off: "No pools for tomorrow yet. Start one… N pools closed here today." (was "No active pools … yet today").

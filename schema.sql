@@ -10081,9 +10081,7 @@ drop trigger if exists kitchens_phone_sync on kitchens;
 create trigger kitchens_phone_sync before insert or update of whatsapp, parent_id on kitchens for each row execute function kitchens_phone_sync();
 
 -- One-time clean-up: vendors whose main number still differs from their WhatsApp number get it matched.
--- Where another vendor holds that number, nothing changes and the vendor is listed to check by hand.
-create temp table if not exists u70_fixed (name text, note text) on commit preserve rows;
-truncate u70_fixed;
+-- Where another vendor holds that number, nothing changes and the vendor is listed to check by hand (in the result line).
 with c as (
   select k.id, k.public_name, phone_norm(k.whatsapp) as v from kitchens k
    where k.parent_id is null and not k.archived and phone_norm(k.whatsapp) is not null and k.phone is distinct from phone_norm(k.whatsapp)
@@ -10092,12 +10090,9 @@ with c as (
 ), upd as (
   update kitchens k set phone = ok.v from ok where k.id = ok.id returning k.public_name
 )
-insert into u70_fixed select public_name, 'matched' from upd
-union all select c.public_name, 'number already used by another vendor' from c where c.id not in (select id from ok);
-
 select 'ChopPool database is up to date (version 70)'
-       || coalesce('. Vendor numbers matched: ' || (select string_agg(name, ', ' order by name) from u70_fixed where note = 'matched'), '')
-       || coalesce('. Check by hand (WhatsApp number used by another vendor): ' || (select string_agg(name, ', ' order by name) from u70_fixed where note <> 'matched'), '')
+       || coalesce('. Vendor numbers matched: ' || (select string_agg(public_name, ', ' order by public_name) from upd), '')
+       || coalesce('. Check by hand (WhatsApp number used by another vendor): ' || (select string_agg(c.public_name, ', ' order by c.public_name) from c where c.id not in (select id from ok)), '')
        as result;
 
 select 1;
