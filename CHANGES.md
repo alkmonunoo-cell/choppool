@@ -2,6 +2,11 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 31 Dec 2026 · Quieter pool card hints
+- The yellow hint lines on pool cards are now grey with a small amber icon (an "invite" icon for a pool with only you, a clock for fully booked or waiting for the vendor). Prices stay green and no longer split across lines.
+- New wording when you're the only one in your pool: "Invite others · delivery drops to GHS X a meal" (was "…share it so delivery drops to…"). Today's strip says "You're the only one so far · invite others".
+- No database or function change. Test: tests/e2e/h70.js (light and dark).
+
 ## 30 Dec 2026 · Menu sections, test vendor tag (update 69)
 - Menu sections ("Starters", "Rice meals", "Soups"): each dish has an optional Section field. Sections already on the menu are offered as you type, and "+ Add dish" starts with the last dish's section. Vendors who skip it keep a plain menu, as before.
 - Menu photos pick up the menu's headings: the check list shows dishes under them, and they arrive in the editor with their section (vendor page, setup form, team editor and the invite setup).

@@ -986,8 +986,9 @@ body:not(.on-home) #bell, body:not(.on-home) #theme { display: none; }
 .prow .ptx strong { font-size: 15px; line-height: 1.25; }
 .prow .l1 { font-size: 12.5px; color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .prow .l2 { font-size: 12.5px; font-weight: 600; color: var(--ink); line-height: 1.35; }
-.prow .l2 b { color: var(--ok); font-weight: 800; }   /* green = pool progress / saving; orange = prices and actions */
-.prow .l2.warn { color: var(--hint); }
+.prow .l2 b { color: var(--ok); font-weight: 800; white-space: nowrap; }   /* green = pool progress / saving; orange = prices and actions */
+.prow .l2.warn { color: var(--muted); }   /* quiet grey; the small amber icon carries the nudge */
+.prow .l2 .hic { display: inline-flex; vertical-align: -2px; margin-right: 5px; color: var(--hint); } .prow .l2 .hic svg { width: 14px; height: 14px; }
 .prow .l2.okl { color: var(--ok); }
 #capDay:disabled { opacity: .45; }
 .prow .pbar { height: 4px; border-radius: 9px; background: var(--surface-2); overflow: hidden; margin-top: 6px; }
@@ -2821,6 +2822,8 @@ const ICON = {
   receipt: SV(`<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>`, 22),
   wallet: SV(`<path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1.2" fill="currentColor"/>`, 22),
   user: SV(`<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>`),
+  invite: SV(`<circle cx="10" cy="8" r="4"/><path d="M3 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/>`),
+  clock: SV(`<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>`),
   store: SV(`<path d="M4 10h16l-1.5-5h-13z"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>`, 26),
   check: SV(`<path d="m5 12.5 4.5 4.5L19 7.5"/>`, 32),
   close: SV(`<path d="M6 6l12 12M18 6 6 18"/>`, 18),
@@ -3896,7 +3899,7 @@ function lunchCard(o) {
   else if (o.status === "pending") { rank = 7; t = "Checking your payment"; }
   else if (o.pool_status === "waiting") { rank = 6; const w = o.wait_until && new Date(o.wait_until);
     t = "Paid · waiting for vendor"; sub = w && isFinite(w) ? "Confirms by " + hm(w) + (w.toISOString().slice(0, 10) > today() ? " " + (dayLabel(w.toISOString().slice(0, 10)) === "tomorrow" ? "tomorrow" : fmtDate(w.toISOString().slice(0, 10))) : "") : what; }
-  else if (st <= 1) { rank = 5; t = "Confirmed for " + day; if (soloPool(o)) sub = "You're the only one so far · share your pool"; }
+  else if (st <= 1) { rank = 5; t = "Confirmed for " + day; if (soloPool(o)) sub = "You're the only one so far · invite others"; }
   else { rank = { 2: 4, 3: 3, 4: 2 }[Math.min(st, 4)]; t = ["", "", "Packing your order", "On the way", "Delivered"][Math.min(st, 4)]; }
   const hash = [t, sub, st, bad, fix, bar, o.code].join("|");
   return { o, rank, hash, html: `<button class="mylunch${bad ? " bad" : ""}" data-gomine="${esc(o.id)}" data-h="${esc(hash)}" aria-label="${esc(t)}, code ${esc(o.code)}. Open your order">
@@ -4249,23 +4252,24 @@ function rowInfo(k, p, st, mo) {
   const s = S.settings, trip = poolTrip(p), now = feeFor(Math.max(p.meals, 1), s, trip), j = feeFor(p.meals + 1, s, poolTrip(p, p.meals + 1));
   const fullBefore = !mo && p.meals === 0 && p.seq > 1;   // earlier pools with this vendor filled up today
   let l2, warn = false;
+  let icon = "clock";
   if (st.full) { l2 = (st.off ? "Not cooking " : "Fully booked ") + dayLabel(S.date); warn = true; }
   else if (st.waiting && p.status === "waiting") {
     l2 = mo ? "Waiting for the vendor · " + leftText(p) : "Waiting for the vendor · " + leftText(p) + ". Full refund if they don't confirm"; warn = true;
-  } else if (mo && soloPool(mo)) { l2 = "You're the only one so far · share it so delivery drops to " + money(j) + " a meal"; warn = true; }
+  } else if (mo && soloPool(mo)) { l2 = "Invite others · delivery drops to " + money(j) + " a meal"; warn = true; icon = "invite"; }
   else if (mo) l2 = j < now ? "Add and delivery drops to " + money(j) + " a meal" : "Your share " + money(now) + " a meal";
   else if (fullBefore) l2 = "Pool " + (p.seq - 1) + " is full. Start pool " + p.seq;
   else l2 = j < now ? "Join and delivery drops to " + money(j) + " a meal" : money(j) + " a meal in this pool";
   const act = st.full ? `<button class="btn" data-newpool="${esc(k.id)}">New pool</button>`
     : mo ? `<button class="btn" data-addplate="${esc(mo.id)}">Add</button>`
     : `<button class="btn" data-vendor="${esc(k.id)}">${p.meals === 0 ? "Start pool" : "Join"}</button>`;
-  return { l2, warn, act, share: !st.full && p.meals > 0 };   // nothing to share in a pool nobody has joined yet
+  return { l2, warn, icon: warn ? icon : "", act, share: !st.full && p.meals > 0 };   // nothing to share in a pool nobody has joined yet
 }
 function rowHtml(k, i, p, mo, size, x) {
   const max = size || poolCap(k.id, p.meals);
   return `<article class="prow${mo ? " mine" : ""}${x.ok ? " done" : ""}"><span class="ptile" data-vendor="${esc(k.id)}" style="background:${tint(i)}">${plate(topDish(k.id), k.id)}</span>
     <span class="ptx" data-vendor="${esc(k.id)}"><strong>${esc(k.public_name)}${mo && x.tag ? ` <span class="ytag">${esc(x.tag)}</span>` : ""}</strong><span class="l1"><span class="num">${p.meals} of ${max} meals</span>${mo ? ` · <span class="num">code ${esc(mo.code)}</span>` : ""}</span>
-      <span class="l2${x.warn ? " warn" : ""}${x.ok ? " okl" : ""}">${esc(x.l2).replace(/GHS [\d,.]+/, m => "<b>" + m + "</b>")}</span><span class="pbar"><i style="width:${Math.min(100, Math.round(p.meals / max * 100))}%"></i></span></span>
+      <span class="l2${x.warn ? " warn" : ""}${x.ok ? " okl" : ""}">${x.icon && ICON[x.icon] ? `<span class="hic" aria-hidden="true">${ICON[x.icon]}</span>` : ""}${esc(x.l2).replace(/GHS [\d,.]+/, m => "<b>" + m + "</b>")}</span><span class="pbar"><i style="width:${Math.min(100, Math.round(p.meals / max * 100))}%"></i></span></span>
     <span class="acts">${x.act || ""}${x.share ? `<button class="iconround" data-share="${esc(S.siteId)},${esc(k.id)}" aria-label="Share this pool">${ICON.share}</button>` : ""}</span></article>`;
 }
 function renderPools() {
