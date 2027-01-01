@@ -16,7 +16,8 @@ self.addEventListener("fetch", e => {
   if (u.origin !== location.origin) return;          // data (Supabase, maps, dish photos) always goes to the network
   // Opening the app: show the saved copy straight away and refresh it in the background.
   // A new release still arrives quickly, because sw.js itself is always checked and a new version reloads the page.
-  if (e.request.mode === "navigate") {
+  // A link to a file (an image, a PDF) opens that file, not the app, and never replaces the saved app page.
+  if (e.request.mode === "navigate" && !/\.(?!html?$)[a-z0-9]+$/i.test(u.pathname)) {
     const net = fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" })
       .then(r => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put("./", copy)); } return r; });
     e.waitUntil(net.then(() => {}, () => {}));

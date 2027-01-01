@@ -2,6 +2,9 @@
 
 Each release can be undone with `git revert <commit>` (app) plus the database note below.
 
+## 1 Jan 2027 · File links open the file, not the app
+- sw.js: opening a link to a file on choppool.com (e.g. the email signature image at /brand/email-signature.png, or a PDF) now shows that file instead of the app's login screen, and such a file can no longer replace the saved app page. Opening the app itself is unchanged (still instant from the saved copy).
+
 ## 31 Dec 2026 · Building areas ("InvestCorp · Dzorwulu") (update 72)
 - Each building has an **Area**, shown after its name wherever a building is named: the header (a long name shortens so the area always shows), building picker and chips, pools, orders, shares, discounts, the vendor and rider pages, the drop-point page, team screens and every vendor/rider WhatsApp message. No area: just the name; a name that already says the area isn't repeated.
 - Adding a building: a new Area box fills itself from the pin (OpenStreetMap), and can be changed. The "Already on ChopPool?" and "Same building?" prompts show the area.
